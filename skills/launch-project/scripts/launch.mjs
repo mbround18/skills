@@ -137,6 +137,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--session-name") opts.sessionName = rest[++i];
     else if (rest[i] === "--prompt-file") opts.promptFile = rest[++i];
+    else if (rest[i] === "--permission-mode") opts.permissionMode = rest[++i];
     else if (rest[i] === "--force") opts.force = true;
     else if (rest[i] === "--prune") opts.prune = true;
   }
@@ -160,9 +161,20 @@ function readClaudeConfig() {
   }
 }
 
-/** The claude command line: Remote Control on, and the brief (if any) as its first prompt. */
-export function claudeCommand({ sessionName, prompt } = {}) {
+/** The modes `claude --permission-mode` takes (Claude Code 2.x). */
+export const PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
+
+/**
+ * The claude command line: Remote Control on, the permission mode if one was
+ * asked for, and the brief (if any) as its first prompt.
+ */
+export function claudeCommand({ sessionName, permissionMode, prompt } = {}) {
   const cmd = ["claude", sessionName ? `--remote-control=${sessionName}` : "--remote-control"];
+  if (permissionMode) {
+    if (!PERMISSION_MODES.includes(permissionMode))
+      throw new Error(`unknown permission mode ${permissionMode} (one of: ${PERMISSION_MODES.join(", ")})`);
+    cmd.push("--permission-mode", permissionMode);
+  }
   if (prompt?.trim()) cmd.push(prompt);
   return cmd;
 }
@@ -482,7 +494,7 @@ function launch(projectArg, opts) {
   const brief = prompt?.trim() ? " · with brief" : "";
 
   if (!which("tmux")) {
-    const claudeCmd = claudeCommand({ sessionName: opts.sessionName, prompt });
+    const claudeCmd = claudeCommand({ sessionName: opts.sessionName, permissionMode: opts.permissionMode, prompt });
     const bin = openWindow(dir, claudeCmd);
     if (!bin) throw new Error("no tmux and no terminal window available to launch in");
     console.log(`launched ${bin} · ${dir} · claude --remote-control${brief}`);
@@ -495,7 +507,7 @@ function launch(projectArg, opts) {
 
   const taken = tmux(["list-sessions", "-F", "#{session_name}"]).stdout?.split("\n").filter(Boolean) ?? [];
   const name = uniqueName(sessionBaseName(opts.sessionName, dir), taken);
-  const claudeCmd = claudeCommand({ sessionName: name, prompt });
+  const claudeCmd = claudeCommand({ sessionName: name, permissionMode: opts.permissionMode, prompt });
   const started = tmux(["new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...claudeCmd]);
   if (started.status !== 0) throw new Error(`tmux couldn't start the session: ${started.stderr.trim()}`);
   tmux(["set-option", "-t", `=${name}:`, TAG, dir]);
@@ -555,7 +567,7 @@ function printWorktrees(projectArg, prune) {
 }
 
 const USAGE = [
-  "usage: launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>]",
+  "usage: launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>]",
   "       launch.mjs list",
   "       launch.mjs close <name> [--force]",
   "       launch.mjs trust <name>",
