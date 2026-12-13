@@ -20,6 +20,14 @@ jobs:
           node-version: lts/*
           cache: pnpm
       # pdf-parse's end-to-end tests shell out to poppler's pdftotext.
-      - run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+      # agent-secrets' sops tests need age (apt) and sops (pinned release,
+      # checksum from sops-v3.13.3.checksums.txt).
+      - run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils age
+      - name: Install sops
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/sops https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64
+          echo "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b  /tmp/sops" | sha256sum -c -
+          sudo install -m 0755 /tmp/sops /usr/local/bin/sops
       - run: pnpm install --frozen-lockfile
       - run: pnpm test

@@ -28,6 +28,17 @@ node scripts/install.mjs pwa      # or --all, --list, --target <dir>
 
 ## Skills
 
+### [agent-secrets](skills/agent-secrets)
+
+Gets API keys, tokens and passwords into a project's `.env` without them
+passing through the agent: the person types them into a one-time local page
+and the agent only sees which keys were saved. Files git would commit are
+written sops-encrypted from the repo's `.sops.yaml`, so they can be committed.
+
+```sh
+node skills/agent-secrets/scripts/agent-secrets.mjs request --env .env --key "API_TOKEN:where to find it"
+```
+
 ### [launch-project](skills/launch-project)
 
 Starts `claude --remote-control` in another project's directory, in a named

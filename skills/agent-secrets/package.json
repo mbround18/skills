@@ -1,0 +1,16 @@
+{
+  "name": "agent-secrets",
+  "version": "1.0.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "description": "Agent Skill: a one-time local page for .env secrets, so values never pass through the agent; sops-encrypts files git would commit.",
+  "type": "module",
+  "bin": {
+    "agent-secrets": "scripts/agent-secrets.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "agent-secrets": "node scripts/agent-secrets.mjs",
+    "install-skill": "node ../../scripts/install.mjs agent-secrets"
+  }
+}
