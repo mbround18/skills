@@ -68,7 +68,7 @@ describe("serve", () => {
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get("cache-control"), "no-store");
     assert.match(ok.headers.get("content-security-policy"), /default-src 'none'/);
-    assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(ok.headers.get("referrer-policy"), "same-origin");
     assert.equal((await fetch(url.replace(/[0-9a-f]{32}$/, "0".repeat(32)))).status, 404);
     portal.close();
     await assert.rejects(portal.result);
