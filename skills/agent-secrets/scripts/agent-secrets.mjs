@@ -22,6 +22,8 @@ import * as sops from "./sops.mjs";
 export const EXIT = { OK: 0, ERROR: 1, USAGE: 2, TIMED_OUT: 3, MISSING: 4 };
 export const VERSION = "1.0.0";
 
+const MAX_TIMEOUT_S = 7 * 24 * 3600;
+
 const USAGE = `agent-secrets ${VERSION}
 Ask a person for the .env values an agent needs. Values go from the browser
 to the file; stdout only ever names keys.
@@ -100,7 +102,8 @@ export function parseCli(argv) {
   const port = Number(parsed.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError("--port is 0–65535");
   const timeout = Number(parsed.timeout);
-  if (!(timeout > 0)) throw new UsageError("--timeout is a number of seconds above 0");
+  // setTimeout fires at once past 2^31-1 ms, so cap well inside it.
+  if (!(timeout > 0 && timeout <= MAX_TIMEOUT_S)) throw new UsageError(`--timeout is seconds, above 0 and at most ${MAX_TIMEOUT_S}`);
   if (command === "check" && rest.some((a) => /^--(store|overwrite|lan|port|timeout|title|note|allow-unignored)\b/.test(a))) {
     throw new UsageError("check takes only --env and --key");
   }
@@ -207,6 +210,8 @@ export async function request(opts, { prompt } = {}) {
   if (ask.length === 0) return { present, saved: [] };
 
   if (useSops) {
+    const reserved = ask.find((s) => s.name.startsWith("sops_"));
+    if (reserved) throw new Failure(`${reserved.name}: sops_* names are sops's own metadata`);
     sops.preflight(target, encrypted);
     warn(`git would commit ${basename(target)} (or it is already encrypted): writing it with sops`);
   }
@@ -217,6 +222,9 @@ export async function request(opts, { prompt } = {}) {
   // Read again: the file may have changed while the person was typing.
   const after = readText(target);
   if (isSopsDotenv(after) !== encrypted) throw new Failure(`${target} changed between sops and plaintext while waiting`);
+  if (useSops && !encrypted && after !== null && EnvFile.parse(after).hasAssignments()) {
+    throw new Failure(`${target} gained plaintext values while waiting`);
+  }
   const env = useSops ? sops.loadEncrypted(target, encrypted) : after === null ? new EnvFile() : EnvFile.parse(after);
   const saved = [];
   for (const spec of ask) {
@@ -266,6 +274,8 @@ function webPrompt(opts) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  // A reader that hangs up (| head) mustn't crash the write.
+  process.stdout.on("error", () => {});
   let opts;
   try {
     opts = parseCli(argv);

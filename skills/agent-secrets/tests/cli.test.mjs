@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 
-import { chooseStore, parseCli } from "../scripts/agent-secrets.mjs";
+import { chooseStore, parseCli, request } from "../scripts/agent-secrets.mjs";
+import { Secret, parseKeySpec } from "../scripts/envfile.mjs";
 
 const CLI = fileURLToPath(new URL("../scripts/agent-secrets.mjs", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "agent-secrets-cli-"));
@@ -60,7 +61,7 @@ function assertNoValue(result, ...values) {
 
 describe("argument parsing", () => {
   it("rejects bad input as usage errors", async () => {
-    for (const args of [["request"], ["request", "--key", "1BAD"], ["request", "--key", "A", "--store", "vault"], ["nope"], ["check", "--key", "A", "--lan"]]) {
+    for (const args of [["request"], ["request", "--key", "1BAD"], ["request", "--key", "A", "--store", "vault"], ["nope"], ["check", "--key", "A", "--lan"], ["request", "--key", "A", "--timeout", "99999999"], ["request", "--key", "A", "--timeout", "0"]]) {
       const r = await run(args, { cwd: root });
       assert.equal(r.code, 2, args.join(" "));
     }
@@ -178,6 +179,44 @@ describe("sops", { skip: haveSops ? false : "needs sops and age-keygen on PATH" 
     const r = await run(["check", "--env", "secrets/a.env", "--key", "A", "--key", "B"], { cwd: dir, env: { SOPS_AGE_KEY_FILE: "/nonexistent" } });
     assert.equal(r.code, 4);
     assert.equal(r.stdout, "present: A\nmissing: B\n");
+  });
+
+  it("finds the repo's .sops.yaml when run from another directory", async () => {
+    const { dir, env } = sopsRepo();
+    const file = join(dir, "secrets", "far.env");
+    const r = await run(["request", "--env", file, "--key", "A"], { cwd: root, env, answer: { A: "from-elsewhere" } });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(decrypt(file, env), "A=from-elsewhere\n");
+  });
+
+  it("takes a relative SOPS_AGE_KEY_FILE", async () => {
+    const { dir, env } = sopsRepo();
+    await run(["request", "--env", "secrets/k.env", "--key", "A"], { cwd: dir, env, answer: { A: "v1" } });
+    const rel = join("..", env.SOPS_AGE_KEY_FILE.split("/").at(-1));
+    const r = await run(["request", "--env", "secrets/k.env", "--key", "B"], { cwd: dir, env: { SOPS_AGE_KEY_FILE: rel }, answer: { B: "v2" } });
+    assert.equal(r.code, 0, r.stderr);
+  });
+
+  it("refuses sops_* key names", async () => {
+    const { dir, env } = sopsRepo();
+    const r = await run(["request", "--env", "secrets/r.env", "--key", "sops_mac"], { cwd: dir, env });
+    assert.equal(r.code, 1);
+    assert.doesNotMatch(r.stdout, /url:/);
+  });
+
+  it("won't encrypt over plaintext that appeared while waiting", async () => {
+    const { dir, env } = sopsRepo();
+    const file = join(dir, "secrets", "race.env");
+    Object.assign(process.env, env);
+    const prompt = async () => {
+      writeFileSync(file, "SNEAKY=plain\n");
+      return new Map([["A", new Secret("v")]]);
+    };
+    await assert.rejects(
+      request({ env: file, keys: [parseKeySpec("A")], store: "auto", overwrite: false, allowUnignored: false }, { prompt }),
+      /gained plaintext values/,
+    );
+    assert.equal(readFileSync(file, "utf8"), "SNEAKY=plain\n");
   });
 
   it("fails before asking when no rule covers the file", async () => {

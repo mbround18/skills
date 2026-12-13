@@ -80,6 +80,8 @@ describe("serve", () => {
     assert.equal((await raw(url, { headers: { host: "evil.example" } })).status, 421);
     const cross = await fetch(url, { ...form({ API_TOKEN: "x1", OTHER: "y1" }), headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://evil.example" } });
     assert.equal(cross.status, 403);
+    const nullOrigin = await raw(url, { method: "POST", headers: { host: new URL(url).host, origin: "null", "content-type": "application/x-www-form-urlencoded" }, body: "API_TOKEN=a1&OTHER=b1" });
+    assert.equal(nullOrigin.status, 403);
     const json = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     assert.equal(json.status, 415);
     portal.close();
@@ -108,6 +110,14 @@ describe("serve", () => {
     assert.equal(values.get("API_TOKEN").expose(), "tok-123");
     assert.equal(values.get("OTHER").expose(), "o");
     await assert.rejects(fetch(url));
+  });
+
+  it("accepts a same-origin post, as the page's own form sends it", async () => {
+    const { portal, ready } = start();
+    const url = await ready;
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: new URL(url).origin }, body: "API_TOKEN=a1&OTHER=b1" });
+    assert.equal(res.status, 200);
+    assert.equal((await portal.result).get("OTHER").expose(), "b1");
   });
 
   it("times out", async () => {

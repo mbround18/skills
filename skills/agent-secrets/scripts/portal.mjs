@@ -174,7 +174,14 @@ export function serve({ host = "127.0.0.1", port = 0, urlHost = "127.0.0.1", key
     settle = { resolve, reject };
   });
 
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, 500, notFoundPage(), { Connection: "close" });
+      else res.destroy();
+    });
+  });
+
+  async function handle(req, res) {
     const actual = server.address().port;
     const allowed = new Set([`${urlHost}:${actual}`]);
     if (urlHost === "127.0.0.1") allowed.add(`localhost:${actual}`);
@@ -190,7 +197,7 @@ export function serve({ host = "127.0.0.1", port = 0, urlHost = "127.0.0.1", key
     if (req.method !== "POST") return send(res, 405, notFoundPage(), { Allow: "GET, POST" });
 
     const origin = req.headers.origin;
-    if (origin !== undefined && origin !== "null" && !allowed.has(origin.replace(/^http:\/\//, ""))) {
+    if (origin !== undefined && !(origin.startsWith("http://") && allowed.has(origin.slice(7)))) {
       return send(res, 403, notFoundPage());
     }
     if (!(req.headers["content-type"] ?? "").startsWith("application/x-www-form-urlencoded")) {
@@ -207,9 +214,11 @@ export function serve({ host = "127.0.0.1", port = 0, urlHost = "127.0.0.1", key
     if (checked.problems) return send(res, 400, formPage(text, keys, checked.problems));
 
     open = false;
-    res.on("finish", () => finish(() => settle.resolve(checked.values)));
+    // "close" also fires when the browser hangs up before the page arrives:
+    // the values were received either way.
+    res.on("close", () => finish(() => settle.resolve(checked.values)));
     send(res, 200, savedPage(text), { Connection: "close" });
-  });
+  }
 
   let timer;
   let done = false;

@@ -4,6 +4,7 @@
 // usual key sources (SOPS_AGE_KEY_FILE, ~/.config/sops/age/keys.txt, KMS…).
 
 import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
 
 import { EnvFile, assignment } from "./envfile.mjs";
 
@@ -42,13 +43,24 @@ function firstLine(text) {
   );
 }
 
-function run(args, input) {
+/** The environment for sops, with a relative age key file made absolute (sops runs elsewhere). */
+function sopsEnv() {
+  const env = { ...process.env };
+  if (env.SOPS_AGE_KEY_FILE) env.SOPS_AGE_KEY_FILE = resolve(env.SOPS_AGE_KEY_FILE);
+  return env;
+}
+
+// sops looks for .sops.yaml from its working directory upwards, so it runs
+// from the file's directory: the repo's rules apply wherever the agent is.
+function run(args, input, cwd) {
   // sops reads stdin by opening /dev/stdin, which fails on the socket Node
   // hands a child as stdin. `cat |` gives it a real pipe; the plaintext
   // still only ever passes through memory.
   const [cmd, argv] = input === undefined ? [bin(), args] : ["/bin/sh", ["-c", 'cat | "$@"', "sh", bin(), ...args]];
   const result = spawnSync(cmd, argv, {
     input,
+    cwd,
+    env: sopsEnv(),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["pipe", "pipe", "pipe"],
@@ -73,7 +85,7 @@ export function sopsAvailable() {
 
 /** The plaintext of the sops-encrypted dotenv file at `path`. */
 export function decrypt(path) {
-  const result = run(["decrypt", ...DOTENV, path]);
+  const result = run(["decrypt", ...DOTENV, path], undefined, dirname(path));
   if (result.status !== 0) {
     const why = firstLine(result.stderr);
     throw new SopsError(
@@ -89,7 +101,7 @@ export function decrypt(path) {
  * file's new contents.
  */
 export function encrypt(path, plaintext) {
-  const result = run(["encrypt", ...DOTENV, "--filename-override", path, "/dev/stdin"], plaintext);
+  const result = run(["encrypt", ...DOTENV, "--filename-override", path, "/dev/stdin"], plaintext, dirname(path));
   if (result.status !== 0) {
     const why = redact(firstLine(result.stderr), plaintext);
     if (/no matching creation rules/i.test(why) || /config file not found/i.test(why)) {
