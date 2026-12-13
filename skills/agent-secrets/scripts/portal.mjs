@@ -90,11 +90,18 @@ export function savedPage(text) {
 
 const closedPage = () => shell("Closed", "<h1>Already used</h1><p>This page took its one answer and is closed.</p>");
 const notFoundPage = () => shell("Not found", "<h1>Not found</h1>");
+// A save the server would not accept. Says so, instead of "Not found", so a
+// refusal is never mistaken for a wrong link. Nothing was saved.
+const refusedPage = (why) => shell("Not saved", `<h1>Not saved</h1><p>${esc(why)} Nothing was saved; ask for a new page.</p>`);
 
 const HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
-  "Referrer-Policy": "no-referrer",
+  // Not no-referrer: under that policy a form POST carries `Origin: null`
+  // (Fetch spec), which the origin check below has to refuse, so the page
+  // could never be submitted. same-origin sends the referrer only back to
+  // this server, never to another site.
+  "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
@@ -185,7 +192,7 @@ export function serve({ host = "127.0.0.1", port = 0, urlHost = "127.0.0.1", key
     const actual = server.address().port;
     const allowed = new Set([`${urlHost}:${actual}`]);
     if (urlHost === "127.0.0.1") allowed.add(`localhost:${actual}`);
-    if (!allowed.has(req.headers.host ?? "")) return send(res, 421, notFoundPage());
+    if (!allowed.has(req.headers.host ?? "")) return send(res, 421, refusedPage("This page was opened through an unexpected host name."));
 
     const url = new URL(req.url ?? "/", "http://x");
     if (!same(url.pathname, path)) return send(res, 404, notFoundPage());
@@ -198,10 +205,10 @@ export function serve({ host = "127.0.0.1", port = 0, urlHost = "127.0.0.1", key
 
     const origin = req.headers.origin;
     if (origin !== undefined && !(origin.startsWith("http://") && allowed.has(origin.slice(7)))) {
-      return send(res, 403, notFoundPage());
+      return send(res, 403, refusedPage("The browser sent the form from another origin."));
     }
     if (!(req.headers["content-type"] ?? "").startsWith("application/x-www-form-urlencoded")) {
-      return send(res, 415, notFoundPage());
+      return send(res, 415, refusedPage("The form arrived in an unexpected format."));
     }
     let body;
     try {
