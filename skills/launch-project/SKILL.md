@@ -6,7 +6,7 @@ compatibility: Linux with Node.js and the claude CLI on PATH. tmux enables list,
 metadata:
   author: mbround18
 user-invocable: true
-argument-hint: "<project-name-or-path> [--session-name <name>] [--prompt-file <path>] | list | close <name> [--force] | trust <name> | worktrees [project] [--prune]"
+argument-hint: "<project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>] | list | close <name> [--force] | trust <name> | worktrees [project] [--prune]"
 ---
 
 # launch-project
