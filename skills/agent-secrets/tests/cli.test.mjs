@@ -29,7 +29,8 @@ function repo({ gitignore = null } = {}) {
 /** Runs the CLI; `answer` is posted to the page once it's announced. */
 function run(args, { cwd, env = {}, answer = null } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, ...env } });
+    // AGENT_SECRETS_NO_OPEN: never open a real browser from the tests.
+    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, AGENT_SECRETS_NO_OPEN: "1", ...env } });
     let stdout = "";
     let stderr = "";
     let posted = false;
@@ -38,10 +39,13 @@ function run(args, { cwd, env = {}, answer = null } = {}) {
       const url = stdout.match(/^url: (\S+)$/m)?.[1];
       if (url && answer && !posted) {
         posted = true;
+        // As a browser would: load the page, then post with its CSRF token.
+        const html = await (await fetch(url)).text();
+        const csrf = html.match(/name="agent-secrets-csrf" value="([0-9a-f]{32})"/)[1];
         await fetch(url, {
           method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams(answer),
+          headers: { "content-type": "application/x-www-form-urlencoded", origin: new URL(url).origin },
+          body: new URLSearchParams({ ...answer, "agent-secrets-csrf": csrf }),
         });
       }
     });
@@ -61,7 +65,7 @@ function assertNoValue(result, ...values) {
 
 describe("argument parsing", () => {
   it("rejects bad input as usage errors", async () => {
-    for (const args of [["request"], ["request", "--key", "1BAD"], ["request", "--key", "A", "--store", "vault"], ["nope"], ["check", "--key", "A", "--lan"], ["request", "--key", "A", "--timeout", "99999999"], ["request", "--key", "A", "--timeout", "0"]]) {
+    for (const args of [["request"], ["request", "--key", "1BAD"], ["request", "--key", "A", "--store", "vault"], ["nope"], ["check", "--key", "A", "--lan"], ["check", "--key", "A", "--no-open"], ["request", "--key", "A", "--timeout", "99999999"], ["request", "--key", "A", "--timeout", "0"]]) {
       const r = await run(args, { cwd: root });
       assert.equal(r.code, 2, args.join(" "));
     }

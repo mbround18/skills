@@ -8,7 +8,7 @@
 // Exit codes: 0 ok, 1 error, 2 usage, 3 nobody answered in time,
 // 4 (`check`) keys are missing.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -43,6 +43,7 @@ request options:
                      network can open the page (plain HTTP; trusted networks only)
   --port N           port to listen on (default: a free one)
   --timeout SECONDS  how long to wait for an answer (default 900)
+  --no-open          don't open the page in the browser; just print the URL
   --title TEXT       heading on the page
   --note TEXT        a sentence on the page, e.g. where to find the values
   --allow-unignored  with --store plain: write plaintext even though git
@@ -85,6 +86,7 @@ export function parseCli(argv) {
         title: { type: "string" },
         note: { type: "string" },
         "allow-unignored": { type: "boolean", default: false },
+        "no-open": { type: "boolean", default: false },
       },
     }).values;
   } catch (e) {
@@ -104,7 +106,7 @@ export function parseCli(argv) {
   const timeout = Number(parsed.timeout);
   // setTimeout fires at once past 2^31-1 ms, so cap well inside it.
   if (!(timeout > 0 && timeout <= MAX_TIMEOUT_S)) throw new UsageError(`--timeout is seconds, above 0 and at most ${MAX_TIMEOUT_S}`);
-  if (command === "check" && rest.some((a) => /^--(store|overwrite|lan|port|timeout|title|note|allow-unignored)\b/.test(a))) {
+  if (command === "check" && rest.some((a) => /^--(store|overwrite|lan|port|timeout|title|note|allow-unignored|no-open)\b/.test(a))) {
     throw new UsageError("check takes only --env and --key");
   }
   return {
@@ -119,6 +121,7 @@ export function parseCli(argv) {
     title: parsed.title ?? null,
     note: parsed.note ?? null,
     allowUnignored: parsed["allow-unignored"],
+    open: !parsed["no-open"] && !process.env.AGENT_SECRETS_NO_OPEN,
   };
 }
 
@@ -169,6 +172,24 @@ export function chooseStore({ target, store, allowUnignored, text = readText(tar
     return { store: "sops", encrypted };
   }
   return { store: "plain", encrypted };
+}
+
+/** Opens the URL in the default browser. The URL goes as argv, never through a shell. */
+export function openBrowser(url, platform = process.platform, env = process.env) {
+  let cmd;
+  let args;
+  if (platform === "darwin") [cmd, args] = ["open", [url]];
+  else if (platform === "win32") [cmd, args] = ["rundll32", ["url.dll,FileProtocolHandler", url]];
+  else if (env.DISPLAY || env.WAYLAND_DISPLAY) [cmd, args] = ["xdg-open", [url]];
+  else return false;
+  try {
+    const child = spawn(cmd, args, { stdio: "ignore", detached: true });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The address other machines reach this one on. Connecting UDP sends nothing. */
@@ -259,7 +280,10 @@ function webPrompt(opts) {
       keys,
       text,
       timeoutMs: opts.timeoutMs,
-      announce: (url) => say(`url: ${url}`),
+      announce: (url) => {
+        say(`url: ${url}`);
+        if (opts.open && openBrowser(url)) warn("opened the page in your browser");
+      },
     });
     const stop = () => portal.close();
     process.once("SIGINT", stop);

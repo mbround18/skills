@@ -31,7 +31,8 @@ working copy instead.
 
 ## Usage
 
-The agent runs these; you just open the link.
+The agent runs these; the page opens in your browser (or you open the
+printed link), you paste the values and press Save.
 
 ```sh
 # Which keys are set? Works on sops files without decrypting them.
@@ -55,6 +56,7 @@ node scripts/agent-secrets.mjs request --env deploy/secrets/app.env --key API_TO
 | `--overwrite` | | ask again for keys that already have a value |
 | `--timeout SECONDS` | `900` | how long the page stays open |
 | `--title`, `--note` | | text on the page |
+| `--no-open` | | print the URL without opening a browser (or `AGENT_SECRETS_NO_OPEN=1`) |
 | `--lan` | | serve on the LAN so a phone can open it (plain HTTP: trusted networks only) |
 | `--port N` | free port | |
 
@@ -67,8 +69,13 @@ Exit codes: 0 done, 1 error (nothing written), 2 usage, 3 nobody answered,
   path including errors; sops's own error text is redacted before it's shown.
 - The page lives behind a 128-bit random token, accepts one valid answer and
   closes. It refuses requests whose `Host` or `Origin` isn't its own (so a
-  web page can't reach it through DNS rebinding), sends `no-store`, a strict
-  CSP and no script, and never echoes what was typed.
+  web page can't reach it through DNS rebinding), cross-site posts, and posts
+  without the page's own CSRF token. It sends `no-store`, a strict CSP and no
+  script, and never echoes what was typed.
+- The page works on a phone-sized screen, by keyboard and with a screen
+  reader. Hints are tied to their fields, problems are announced, and the
+  field at fault is marked. It ends on "Saved — you can close this tab".
+- The browser is opened with the URL as an argument, never through a shell.
 - The fields ask browsers and password managers not to autofill, since a
   silently filled saved password is the easiest way to store the wrong value.
 - Plaintext files are replaced atomically through an exclusive-create temp
