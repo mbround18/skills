@@ -1,0 +1,12 @@
+{
+  "name": "land-prs",
+  "version": "1.0.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "description": "Agent Skill: lands a GitHub repo's green PRs in a safe order and removes the branches and worktrees whose work has landed.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "install-skill": "node ../../scripts/install.mjs land-prs"
+  }
+}

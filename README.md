@@ -52,6 +52,20 @@ written sops-encrypted from the repo's `.sops.yaml`, so they can be committed.
 node skills/agent-secrets/scripts/agent-secrets.mjs request --env .env --key "API_TOKEN:where to find it"
 ```
 
+### [land-prs](skills/land-prs)
+
+Lands a GitHub repo's open pull requests and cleans up after them. It merges
+every green PR in a safe order (dependency bots first), gets Renovate to
+rebase its own conflicting PRs, spots a token missing the `workflow` scope,
+and lands commits stranded on local main through their own PR. Then it
+deletes the branches and worktrees whose work landed, squash merges
+included. It never force-pushes, rebases or resets main.
+
+```sh
+node skills/land-prs/scripts/land.mjs status          # PRs in merge order, ready or blocked and why
+node skills/land-prs/scripts/land.mjs leftovers --prune
+```
+
 ### [launch-project](skills/launch-project)
 
 Starts `claude --remote-control` in another project's directory, in a named
@@ -108,6 +122,19 @@ Condensed from MDN's PWA guides.
 
 ```sh
 node skills/pwa/scripts/audit.mjs dist [more-dist ...] [--require compatible] [--json]
+```
+
+### [shared-stopgaps](skills/shared-stopgaps)
+
+Both ends of "contribute back, don't fork". It writes a proposal for the
+shared library repo into its `specs/inbox/` and tags the local stopgap
+`TODO(shared)`. Later it scans every project for those markers and says
+whether each proposal is still in the inbox, specced, landed, shipped (swap
+the stopgap now) or orphaned.
+
+```sh
+node skills/shared-stopgaps/scripts/stopgaps.mjs scan
+node skills/shared-stopgaps/scripts/stopgaps.mjs propose <short-name> --from <project>
 ```
 
 ### [tomorrow](skills/tomorrow)
