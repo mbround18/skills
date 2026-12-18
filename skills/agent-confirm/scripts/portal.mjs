@@ -1,5 +1,6 @@
 // The question page: one page on 127.0.0.1 behind a random token that
-// takes one answer, then closes. No script on the page; every piece of text
+// takes one answer, then closes. No script on the question; the end page
+// carries one nonce'd script, the closing countdown. Every piece of text
 // is escaped. Refuses foreign Host headers (DNS rebinding), cross-origin
 // posts, and posts without the page's own CSRF token.
 
@@ -63,7 +64,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .problems:focus{outline:3px solid var(--focus)}
 .problems ul{margin:.3rem 0 0;padding-left:1.2rem}
 .muted{color:var(--muted);font-size:.9rem}
-.done{font-size:1.1rem}
+.done{font-size:1.1rem;font-weight:600}
+#keep{margin:.2rem 0 1rem}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `.replace(/\n/g, "");
 
@@ -129,16 +131,51 @@ export function questionPage(spec, { csrf, timeoutMs, problems = [], prior = nul
   return shell(spec.title, body);
 }
 
-export function sentPage(outcome) {
-  const what = outcome.answer;
-  return shell(
-    "Sent",
-    `<h1>Sent — you can close this tab</h1><p class="done">Your answer: <strong>${esc(what)}</strong></p><p class="muted">The page is closed now; your agent has the answer.</p>`,
+/**
+ * The end state's countdown: "Sent — closing in 3…2…1" in a polite live
+ * region, then window.close(). Browsers only let a script close a tab it
+ * opened, so if the tab is still there shortly after, the text falls back
+ * to "you can close this tab" and never looks stuck. "Keep open" (focused,
+ * so Enter or Space stops it) and Escape cancel. Text only: nothing moves,
+ * so prefers-reduced-motion has nothing to turn off. Without script, the
+ * page simply reads "Sent — you can close this tab".
+ */
+export function closingScript(nonce, done = "Sent") {
+  const fallback = JSON.stringify(`${done} — you can close this tab`);
+  const kept = JSON.stringify(`${done} — kept open. You can close this tab when you're ready.`);
+  const counting = JSON.stringify(`${done} — closing in `);
+  return (
+    `<script nonce="${esc(nonce)}">(()=>{` +
+    `const m=document.getElementById("closing"),k=document.getElementById("keep");if(!m||!k)return;` +
+    `let n=3,t=null;` +
+    `const off=()=>{clearInterval(t);t=null;k.hidden=true;document.removeEventListener("keydown",key)};` +
+    `const keep=()=>{off();m.textContent=${kept}};` +
+    `const key=(e)=>{if(e.key==="Escape")keep()};` +
+    `const tick=()=>{if(n>0){m.textContent=${counting}+n+"…";n--;return}` +
+    `off();window.close();setTimeout(()=>{if(!window.closed)m.textContent=${fallback}},400)};` +
+    `k.hidden=false;k.addEventListener("click",keep);document.addEventListener("keydown",key);` +
+    `tick();t=setInterval(tick,1000);k.focus()` +
+    `})()</script>`
   );
 }
 
-const dismissedPage = () =>
-  shell("Dismissed", "<h1>Dismissed — you can close this tab</h1><p class=\"done\">No answer was sent. Your agent was told you dismissed it.</p>");
+/** The live line and the Keep open button the countdown drives. */
+export function closingMarkup(done = "Sent") {
+  return (
+    `<p class="done" id="closing" role="status" aria-live="polite">${esc(done)} — you can close this tab</p>` +
+    '<button type="button" class="secondary" id="keep" hidden>Keep open</button>'
+  );
+}
+
+export function sentPage(outcome, nonce) {
+  return shell(
+    "Sent",
+    `<h1>Sent</h1>${closingMarkup("Sent")}<p>Your answer: <strong>${esc(outcome.answer)}</strong></p><p class="muted">The page is closed now; your agent has the answer.</p>${nonce ? closingScript(nonce, "Sent") : ""}`,
+  );
+}
+
+const dismissedPage = (nonce) =>
+  shell("Dismissed", `<h1>Dismissed</h1>${closingMarkup("Dismissed")}<p>No answer was sent. Your agent was told you dismissed it.</p>${nonce ? closingScript(nonce, "Dismissed") : ""}`);
 const closedPage = () => shell("Closed", "<h1>Already answered</h1><p>This page took its one answer and is closed.</p>");
 const notFoundPage = () => shell("Not found", "<h1>Not found</h1>");
 // A post the server would not accept. Says so, instead of "Not found", so a
@@ -157,6 +194,13 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
+
+/** Headers for an end page: the same CSP, plus one script by its nonce. */
+export function endHeaders(nonce) {
+  return {
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+  };
+}
 
 function send(res, status, html, extra = {}) {
   res.writeHead(status, { ...HEADERS, ...extra });
@@ -282,14 +326,15 @@ export function serve({ spec, timeoutMs, announce, port = 0 }) {
 
     let outcome;
     let page;
+    const nonce = newToken();
     if (form.get("action") === "dismiss") {
       outcome = { answered: false, reason: "dismissed" };
-      page = dismissedPage();
+      page = dismissedPage(nonce);
     } else {
       const checked = validate(spec, form);
       if (checked.problems) return send(res, 400, questionPage(spec, { csrf, timeoutMs, problems: checked.problems, prior: checked.prior }));
       outcome = { answered: true, ...checked };
-      page = sentPage(checked);
+      page = sentPage(checked, nonce);
     }
 
     // Decided synchronously after the open check: a second post, even one
@@ -298,7 +343,7 @@ export function serve({ spec, timeoutMs, announce, port = 0 }) {
     // "close", not "finish": it also fires when the browser hangs up before
     // the reply arrives, and the answer was received either way.
     res.on("close", () => finish(outcome));
-    send(res, 200, page, { Connection: "close" });
+    send(res, 200, page, { Connection: "close", ...endHeaders(nonce) });
   }
 
   let timer;

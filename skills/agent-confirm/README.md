@@ -78,8 +78,12 @@ dismissed or interrupted).
   keyboard and with screen readers; problems are announced.
 - The recommended option carries a badge but is never preselected.
 - "Dismiss without answering" tells the agent you declined to answer.
-- After you send, it shows "Sent — you can close this tab" and what you
-  answered.
+- After you send, it shows what you answered and counts down "Sent —
+  closing in 3…2…1" (announced politely to screen readers), then closes the
+  tab. "Keep open" or Escape stops it. If the browser won't let the page
+  close itself, which is common for a tab opened from the command line, it
+  says "Sent — you can close this tab" instead. The countdown is the only
+  script, on the end page alone, allowed by a per-response CSP nonce.
 
 ## Security
 
@@ -91,7 +95,8 @@ dismissed or interrupted).
   you.
 - The title, description and options are escaped. The description's Markdown
   produces only a fixed set of tags, and links must be http(s), so a question
-  can't inject HTML. The page has no script and a strict CSP.
+  can't inject HTML. The question page has no script; the end page's
+  countdown is the only one, allowed by a per-response nonce in a strict CSP.
 - The browser is opened with the URL as an argument, never through a shell.
 
 ## Tests

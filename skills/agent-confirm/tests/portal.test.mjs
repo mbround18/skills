@@ -6,7 +6,7 @@ import { request as httpRequest } from "node:http";
 import { describe, it } from "node:test";
 
 import { parseOptions } from "../scripts/agent-confirm.mjs";
-import { questionPage, same, serve, validate } from "../scripts/portal.mjs";
+import { closingScript, questionPage, same, sentPage, serve, validate } from "../scripts/portal.mjs";
 
 function spec(overrides = {}) {
   return {
@@ -79,6 +79,29 @@ describe("page", () => {
     assert.ok(!html.includes(" required"));
     assert.match(html, /<textarea id="other_text" name="other_text"/);
     assert.match(html, /<label class="sr" for="other_text">/);
+  });
+});
+
+describe("end state", () => {
+  const html = sentPage({ answer: "<Keep>" }, "n".repeat(32));
+  it("reads 'you can close this tab' without script, in a polite live region", () => {
+    assert.match(html, /<p class="done" id="closing" role="status" aria-live="polite">Sent — you can close this tab<\/p>/);
+    assert.ok(html.includes("&lt;Keep&gt;"));
+  });
+  it("offers a Keep open button, hidden until the countdown starts", () => {
+    assert.match(html, /<button type="button" class="secondary" id="keep" hidden>Keep open<\/button>/);
+  });
+  it("carries the countdown script under its nonce", () => {
+    const script = html.match(/<script nonce="n{32}">([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(script, "no nonce'd script");
+    for (const part of ["closing in ", "window.close()", "window.closed", "you can close this tab", '"Escape"', "k.focus()", "setInterval(tick,1000)", "let n=3"]) {
+      assert.ok(script.includes(part), part);
+    }
+    assert.ok(!/animation|transition/.test(html), "nothing animates");
+  });
+  it("escapes the nonce and keeps the question page script-free", () => {
+    assert.ok(closingScript('"><x').startsWith('<script nonce="&quot;&gt;&lt;x">'));
+    assert.ok(!questionPage(spec(), { csrf: "c".repeat(32), timeoutMs: 60000 }).includes("<script"));
   });
 });
 
@@ -174,7 +197,11 @@ describe("serve", () => {
     const { csrf } = await load(url);
     const res = await post(url, [["csrf", csrf], ["choice", "0"], ["action", "send"]]);
     assert.equal(res.status, 200);
-    assert.match(await res.text(), /Sent — you can close this tab/);
+    const html = await res.text();
+    assert.match(html, /Sent — you can close this tab/);
+    // The end page's CSP allows exactly its own script, by nonce.
+    const nonce = html.match(/<script nonce="([0-9a-f]{32})">/)[1];
+    assert.match(res.headers.get("content-security-policy"), new RegExp(`script-src 'nonce-${nonce}'`));
     assert.deepEqual(await portal.result, { answered: true, answer: "Delete", choices: ["Delete"], other: null });
     await assert.rejects(post(url, [["csrf", csrf], ["choice", "1"]]), "the server is gone");
   });
@@ -220,7 +247,10 @@ describe("serve", () => {
     const { csrf } = await load(url);
     const res = await post(url, [["csrf", csrf], ["action", "dismiss"]]);
     assert.equal(res.status, 200);
-    assert.match(await res.text(), /No answer was sent/);
+    const html = await res.text();
+    assert.match(html, /No answer was sent/);
+    assert.match(html, /id="keep" hidden>Keep open/);
+    assert.match(html, /<script nonce="[0-9a-f]{32}">/);
     assert.deepEqual(await portal.result, { answered: false, reason: "dismissed" });
   });
 

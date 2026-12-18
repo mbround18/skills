@@ -84,6 +84,6 @@ Paths are relative to this skill's directory.
 ## Notes
 
 - Requires Node.js 26+, with no dependencies.
-- The page takes one answer, then closes. It lives behind a random 128-bit token, binds only to 127.0.0.1, refuses foreign `Host` headers (DNS rebinding), cross-origin and cross-site posts, and posts without its own CSRF token. It sends a strict CSP and has no script.
+- The page takes one answer, then closes. It lives behind a random 128-bit token, binds only to 127.0.0.1, refuses foreign `Host` headers (DNS rebinding), cross-origin and cross-site posts, and posts without its own CSRF token. It sends a strict CSP; the only script is the end page's closing countdown, allowed by a nonce.
 - Closing the tab doesn't send anything; the command waits until its timeout and then reports `timeout`.
 - `AGENT_CONFIRM_NO_OPEN=1` has the same effect as `--no-open`.
