@@ -28,6 +28,19 @@ node scripts/install.mjs pwa      # or --all, --list, --target <dir>
 
 ## Skills
 
+### [agent-confirm](skills/agent-confirm)
+
+Lets an agent ask you before it deletes, pushes, publishes or spends: one
+command opens a one-time page on `127.0.0.1` in your browser with a title,
+a Markdown description and big tappable options (Accept / Reject by default,
+or its own choices, several at once, or a typed answer). Your answer comes
+back as one JSON line; a timeout or dismissal is an explicit non-zero "no
+answer", never a yes.
+
+```sh
+node skills/agent-confirm/scripts/agent-confirm.mjs --title "Push to main?" --description "3 commits" [--option A --option B | --options-json '[…]'] [--multi] [--other]
+```
+
 ### [agent-secrets](skills/agent-secrets)
 
 Gets API keys, tokens and passwords into a project's `.env` without them

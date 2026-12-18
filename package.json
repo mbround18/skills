@@ -10,6 +10,7 @@
     "node": ">=26"
   },
   "scripts": {
+    "agent-confirm": "node skills/agent-confirm/scripts/agent-confirm.mjs",
     "agent-secrets": "node skills/agent-secrets/scripts/agent-secrets.mjs",
     "skill:install": "node scripts/install.mjs",
     "install:all": "node scripts/install.mjs --all",
