@@ -77,6 +77,20 @@ describe("claudeCommand", () => {
     assert.deepEqual(claudeCommand({ sessionName: "x", prompt: "do it" }), ["claude", "--remote-control=x", "do it"]);
   });
 
+  it("passes a permission mode before the brief", () => {
+    assert.deepEqual(claudeCommand({ sessionName: "x", permissionMode: "bypassPermissions", prompt: "do it" }), [
+      "claude",
+      "--remote-control=x",
+      "--permission-mode",
+      "bypassPermissions",
+      "do it",
+    ]);
+  });
+
+  it("refuses a permission mode Claude Code doesn't have", () => {
+    assert.throws(() => claudeCommand({ permissionMode: "yolo" }), /permission mode/);
+  });
+
   it("survives the shell wrapper intact: quotes, newlines, $ and backticks", () => {
     const prompt = "it's a `brief`\nwith $HOME and \"quotes\"";
     const line = claudeCommand({ prompt }).map(shQuote).join(" ");
@@ -312,5 +326,11 @@ describe("launch, list and close through tmux", { skip: !which("tmux") && "tmux 
     const out = run("trust", "demo-2");
     assert.equal(out.status, 1);
     assert.match(out.stderr, /isn't showing the trust prompt/);
+  });
+});
+
+describe("parseArgs --permission-mode", () => {
+  it("reads the mode", () => {
+    assert.equal(parseArgs(["p", "--permission-mode", "bypassPermissions"]).opts.permissionMode, "bypassPermissions");
   });
 });

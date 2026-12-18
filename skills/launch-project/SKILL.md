@@ -32,7 +32,7 @@ Paths are relative to this skill's directory (the folder holding this
 SKILL.md): run from there, or give the script's absolute path.
 
 ```bash
-node scripts/launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>]
+node scripts/launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>]
 node scripts/launch.mjs list
 node scripts/launch.mjs close <name> [--force]
 node scripts/launch.mjs trust <name>
@@ -54,6 +54,12 @@ node scripts/launch.mjs worktrees [project] [--prune]
   follows up, make the brief self-contained: the goal, what's already known
   (paths, conventions, decisions the user made), what counts as done, and
   which steps need the user's say-so.
+
+- `--permission-mode <mode>`: optional. Passed to `claude --permission-mode`
+  (`acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`);
+  without it the session starts in the user's default mode. Use
+  `bypassPermissions` only when the user asks for it in this conversation:
+  the session then runs every tool call without asking.
 
 It waits up to 30 seconds for the session to come up, then prints one of:
 
