@@ -1,0 +1,12 @@
+{
+  "name": "shared-stopgaps",
+  "version": "1.0.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "description": "Agent Skill: proposes reusable code to the shared repo's inbox, and finds TODO(shared) stopgaps whose shared version has shipped.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "install-skill": "node ../../scripts/install.mjs shared-stopgaps"
+  }
+}

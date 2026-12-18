@@ -185,7 +185,11 @@ importers:
 
   .: {}
 
+  skills/agent-confirm: {}
+
   skills/agent-secrets: {}
+
+  skills/land-prs: {}
 
   skills/launch-project: {}
 
@@ -194,5 +198,7 @@ importers:
   skills/pdf-parse: {}
 
   skills/pwa: {}
+
+  skills/shared-stopgaps: {}
 
   skills/tomorrow: {}
