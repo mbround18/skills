@@ -8,8 +8,10 @@ The code comes from the upstream generators (`cargo new`, `cargo add`,
 templates of ours to fall behind. On top, it adds our conventions:
 
 - workspaces: entry points in `apps/`, libraries in `crates/` and `packages/`
-- a `Makefile` whose `build` also clears old `target/` output and the Docker
-  build cache, so disk use doesn't creep up
+- a `Makefile` whose `build` also clears old `target/` output (incremental
+  caches and cargo 1.100's per-crate build dirs included, which
+  cargo-sweep alone misses) and the Docker build cache, so disk use
+  doesn't creep up
 - a multi-stage `Dockerfile` (cargo-chef caching, frontend assets served
   from disk) and a `compose.yaml` that doesn't auto-restart on a dev box
 - a licence, a short README, a detailed CONTRIBUTING and `docs/guides/`

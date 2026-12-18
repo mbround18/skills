@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,6 +74,31 @@ describe("plan", () => {
     assert.doesNotMatch(mk, /--keep-storage/);
     assert.doesNotMatch(written(stepsFor("rust", { docker: false }), "Makefile"), /docker/);
     assert.match(written(stepsFor("rust-react"), "Makefile"), /^\tcargo build --workspace$/m);
+  });
+
+  it("gc also caps incrementals and cargo 1.100's build dirs, which cargo-sweep misses", () => {
+    const mk = written(stepsFor("rust"), "Makefile");
+    assert.match(mk, /^gc: gc-incremental gc-build-dir$/m);
+    assert.match(mk, /^gc-incremental:\n\t@scripts\/gc-incremental\.sh$/m);
+    assert.match(mk, /^gc-build-dir:\n\t@scripts\/gc-build-dir\.sh$/m);
+    for (const f of ["scripts/gc-incremental.sh", "scripts/gc-build-dir.sh"]) {
+      const step = stepsFor("rust").find((s) => s.write === f);
+      assert.ok(step, `writes ${f}`);
+      assert.equal(step.mode, 0o755, `${f} is executable`);
+      assert.match(step.content, /^#!\/usr\/bin\/env bash\n/);
+      assert.match(step.content, /flock -n/, `${f} skips a profile that is building`);
+      assert.match(step.content, /\nexit 0\n$/, `${f} never fails the build`);
+    }
+    assert.match(written(stepsFor("rust"), "scripts/gc-build-dir.sh"), /TODO\(shared\): 2026-12-13-gc-build-dir-pass/);
+    const web = written(stepsFor("web"), "Makefile");
+    assert.doesNotMatch(web, /gc-incremental|gc-build-dir/);
+    assert.equal(written(stepsFor("web"), "scripts/gc-incremental.sh"), undefined);
+  });
+
+  it("gc says what the Docker prune freed instead of hiding it", () => {
+    const mk = written(stepsFor("rust-react"), "Makefile");
+    assert.doesNotMatch(mk, /builder prune[^\n]*>\/dev\/null/);
+    assert.match(mk, /gc: docker build cache freed /);
   });
 
   it("builds Docker images in stages with cargo-chef, assets beside the binary", () => {
@@ -245,6 +270,7 @@ describe("execute, with fake generators", () => {
     const web = JSON.parse(readFileSync(join(target, "apps/web/package.json"), "utf8"));
     assert.equal(web.name, "web", "create-vite's fields survive");
     assert.equal(web.scripts.codegen, "graphql-codegen");
+    assert.equal(statSync(join(target, "scripts/gc-build-dir.sh")).mode & 0o111, 0o111, "gc scripts are executable");
   });
 
   it("stops at the first failing tool and says which", () => {
