@@ -117,6 +117,21 @@ test("prefer_related_applications: true and display: browser are not installable
   assert.ok(failing(r).includes("prefer-web"));
 });
 
+test("display_override alone doesn't make an app: the display member itself must be app-like", () => {
+  const r = auditDir(minimumSite({ "app.webmanifest": JSON.stringify({ ...MIN_MANIFEST, display: "browser", display_override: ["standalone"] }) }));
+  assert.ok(failing(r).includes("display"));
+  const tabbed = auditDir(minimumSite({ "app.webmanifest": JSON.stringify({ ...MIN_MANIFEST, display: "tabbed" }) }));
+  assert.ok(failing(tabbed).includes("display"), "tabbed is ChromeOS-only and not a display value");
+  const minimal = auditDir(minimumSite({ "app.webmanifest": JSON.stringify({ ...MIN_MANIFEST, display: "minimal-ui", display_override: ["window-controls-overlay"] }) }));
+  assert.ok(!failing(minimal).includes("display"));
+});
+
+test("an offline fallback needs a cache lookup, not just the word offline in a comment", () => {
+  assert.ok(!analyzeServiceWorker(`// TODO: offline page\nself.addEventListener("fetch", (e) => e.respondWith(fetch(e.request)));`, "").offlineFallback);
+  assert.ok(!analyzeServiceWorker(`/* offline */ self.addEventListener("fetch", (e) => e.respondWith(caches.match(e.request)));`, "").offlineFallback);
+  assert.ok(analyzeServiceWorker(`const OFFLINE_URL = "/offline.html"; self.addEventListener("fetch", (e) => e.respondWith(fetch(e.request).catch(() => caches.match(OFFLINE_URL))));`, "").offlineFallback);
+});
+
 test("registration from a bundled script resolves against the page and finds the worker", () => {
   const dir = site({
     "index.html": page(`${VIEWPORT}<link rel="manifest" href="app.webmanifest"><script type="module" src="assets/main.js"></script>`),

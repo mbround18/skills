@@ -35,8 +35,9 @@ earlier one wins.
 4. **Fresh where it matters, instant where it doesn't.** Choose a caching
    strategy per resource type, not one for the whole app.
 5. **Installable everywhere it can be, honest where it can't.** Meet each
-   platform's install criteria; don't show install UI that can't work
-   (e.g. `beforeinstallprompt` on iOS).
+   platform's install criteria; offer an install button only where one can
+   work (the Web Install API, else `beforeinstallprompt`), and a platform
+   hint where it can't (iOS, macOS Safari).
 6. **Feels like an app once installed.** Its own window, its own navigation,
    right colors and icons, deep links that work cold.
 7. **Fast, accessible, every input.** Installed apps are judged against
@@ -72,9 +73,10 @@ earlier one wins.
    ensure the server sends `sw.js` with `Cache-Control: no-cache`.
 5. **Verify.** Re-run the audit (`--require <tier>` exits 1 if short; use it
    in CI). Then do the checks files can't prove: HTTPS, DevTools →
-   Application (manifest errors, installability, service worker, offline
-   toggle), install and relaunch offline on Chrome desktop, Android and iOS
-   Safari, deploy a second version and confirm the update prompt.
+   Application (manifest errors, computed app id, installability, service
+   worker, offline toggle; Lighthouse no longer audits PWAs), install and
+   relaunch offline on Chrome desktop, Android and iOS Safari, deploy a
+   second version and confirm the update prompt.
 
 ## References
 
@@ -82,7 +84,7 @@ earlier one wins.
 - `references/service-worker.md` — lifecycle, caching strategies by resource, background sync/fetch/push.
 - `references/manifest.md` — every manifest member, what it's for, pitfalls.
 - `references/os-integration.md` — shortcuts, badges, share, files, protocols, install prompts; support notes.
-- `references/sources.md` — the MDN pages this is drawn from, for depth and current support.
+- `references/sources.md` — the MDN pages and platform announcements this is drawn from, for depth and current support.
 
 ## Audit limits
 

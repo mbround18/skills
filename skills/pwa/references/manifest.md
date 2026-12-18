@@ -13,8 +13,8 @@ Start from `assets/manifest.webmanifest`.
 | `id` | Stable identity of the installed app | Same origin as `start_url`; defaults to `start_url`. Set once, never change |
 | `start_url` | Page opened on launch | Must be in `scope`; a hint browsers may adjust; add `?source=pwa` if you want to measure installed launches |
 | `scope` | URL path that belongs to the app | Navigating outside shows browser UI. Multiple frontends on one origin → disjoint scopes |
-| `display` | `fullscreen` / `standalone` / `minimal-ui` / `browser` | Falls back in that order. `minimal-ui` keeps back/reload for multi-page sites without their own navigation |
-| `display_override` | Ordered list tried before `display` | e.g. `["window-controls-overlay", "standalone"]` |
+| `display` | `fullscreen` / `standalone` / `minimal-ui` / `browser` | Falls back in that order. Chrome's install check reads this member, so set it here even when `display_override` is used. `minimal-ui` keeps back/reload on Chromium, but iOS treats it as `browser`, so a multi-page site still needs its own navigation there |
+| `display_override` | Ordered list tried before `display` | e.g. `["window-controls-overlay", "standalone"]`. Chromium only: Safari and Firefox ignore it |
 | `launch_handler` | `{ "client_mode": "focus-existing" \| "navigate-existing" \| "navigate-new" \| "auto" }` | Single-window apps: reuse the open window |
 | `orientation` | Default orientation | Leave unset unless the app truly needs one |
 | `lang`, `dir` | Language and direction of the text members | |
@@ -34,6 +34,21 @@ Start from `assets/manifest.webmanifest`.
 `shortcuts`, `share_target`, `file_handlers`, `protocol_handlers`,
 `note_taking`, `scope_extensions`, `related_applications` +
 `prefer_related_applications`.
+
+## Safari and Firefox
+
+- **iOS/iPadOS** ignores `background_color`, `orientation`, `display_override`,
+  `share_target` and `protocol_handlers`. It accepts `maskable` and
+  `monochrome` icons but doesn't use them. SVG manifest icons work from
+  iOS 26.
+- **iOS and macOS 26** open every site added to the Home Screen or Dock as a
+  web app, manifest or not; the user can switch that off. The manifest still
+  decides name, icons, scope and start URL.
+- **macOS Safari "Add to Dock"** (macOS 14+) reads `shortcuts` and
+  `categories` from Safari 17.4. Safari 17.0–17.1 ignored `scope`.
+- **Firefox on Windows** (143+) can pin a site to the taskbar as a web app.
+  It reads the icons; most other members aren't used yet. Not on macOS or
+  Linux.
 
 ## Localization
 

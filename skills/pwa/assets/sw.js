@@ -21,7 +21,19 @@ const NETWORK_ONLY = [/^\/api\//, /^\/auth\//];
 const STATIC = /\.(?:js|mjs|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  const work = [caches.open(CACHE).then((cache) => cache.addAll(SHELL))];
+  // Chromium 123+: send network-only paths straight to the network, so they
+  // don't wait for this worker to start. Keep in step with NETWORK_ONLY; the
+  // fetch handler still passes them through where this API is missing.
+  if (event.addRoutes) {
+    work.push(
+      event.addRoutes([
+        { condition: { urlPattern: "/api/*" }, source: "network" },
+        { condition: { urlPattern: "/auth/*" }, source: "network" },
+      ]),
+    );
+  }
+  event.waitUntil(Promise.all(work));
 });
 
 self.addEventListener("activate", (event) => {

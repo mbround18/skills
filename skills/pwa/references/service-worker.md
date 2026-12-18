@@ -72,9 +72,27 @@ Rules that keep any strategy correct:
 | Long downloads that outlive the page | Background Fetch | Needs permission; browser shows progress UI; store results before the handler returns |
 | Fresh content at launch | Periodic Background Sync (`periodicSync.register(tag, {minInterval})`) | Needs permission; mostly for installed apps; frequency follows engagement; unregister when the user turns it off |
 | Server-initiated alerts | Push + Notifications | Needs permission; every push must show a notification (no silent push); VAPID keys; server encrypts via a push service |
+| Server-initiated alerts, no worker | Declarative Web Push | Safari only (iOS/iPadOS 18.4+ home-screen apps, macOS Safari 18.5+): the payload describes the notification, so it shows even if the worker never runs. Keep the regular Push path for Chromium |
 
 Always pair Background Sync with a fallback (retry on `online` or next
 launch), since only Chromium implements it.
+
+## Skipping the worker for some requests (Static Routing API)
+
+Requests the worker never handles (the `NETWORK_ONLY` list in `assets/sw.js`)
+still wait for it to start. Chromium 123+ lets the install handler declare
+those routes so the browser sends them straight to the network:
+
+```js
+self.addEventListener("install", (event) => {
+  if (event.addRoutes) {
+    event.addRoutes([{ condition: { urlPattern: "/api/*" }, source: "network" }]);
+  }
+});
+```
+
+Keep the `fetch` handler's own pass-through for browsers without it. Firefox
+and Safari support is unconfirmed.
 
 ## Tooling, if a build step already exists
 
