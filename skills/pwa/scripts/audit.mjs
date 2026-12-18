@@ -16,7 +16,9 @@ export const TIERS = ["minimum", "compatible", "robust"];
 const SKIP_DIRS = new Set(["node_modules", ".git", ".svelte-kit", ".next/cache", "coverage"]);
 const MAX_FILES = 2000;
 const MAX_SCRIPT_BYTES = 4 * 1024 * 1024;
-const APP_DISPLAY = new Set(["standalone", "fullscreen", "minimal-ui", "window-controls-overlay", "tabbed"]);
+// Chrome's install criteria read the display member itself; display_override
+// (window-controls-overlay, tabbed) is an extra that Safari and Firefox ignore.
+const APP_DISPLAY = new Set(["standalone", "fullscreen", "minimal-ui"]);
 const SW_NAMES = ["sw.js", "service-worker.js", "serviceworker.js", "sw.mjs", "service-worker.mjs"];
 
 /** Every file under dir (relative POSIX paths), skipping dependency and VCS folders. */
@@ -109,8 +111,14 @@ function purposesOf(icon) {
 }
 
 /** Facts about the service worker script(s) a frontend registers. */
+/** Source without comments, so a word in a comment can't pass a check. Good enough for pattern checks, not a parser. */
+export function stripComments(code) {
+  return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+}
+
 export function analyzeServiceWorker(sw, clientCode = "") {
   const all = sw + "\n" + clientCode;
+  const code = stripComments(sw);
   const workbox = /workbox/i.test(sw);
   return {
     workbox,
@@ -118,7 +126,8 @@ export function analyzeServiceWorker(sw, clientCode = "") {
     precache: (/addEventListener\(\s*['"`]install['"`]/.test(sw) && /caches\.open|\.addAll\(/.test(sw)) || (workbox && /precache/i.test(sw)),
     // Workbox's SPA fallback (generateSW navigateFallback → NavigationRoute bound to a
     // precached shell) serves every navigation offline, so it counts too.
-    offlineFallback: /offline/i.test(sw) || (workbox && /setCatchHandler|offlineFallback|createHandlerBoundToURL/.test(sw)),
+    // A fallback page is served from the cache: a .match() lookup plus an offline page the code names.
+    offlineFallback: (/\.match\(/.test(code) && /offline/i.test(code)) || (workbox && /setCatchHandler|offlineFallback|createHandlerBoundToURL/.test(sw)),
     cleanup: /caches\.delete\(/.test(sw) || /cleanupOutdatedCaches/.test(sw),
     getOnly: /\.method\s*[!=]==?\s*['"`](GET|POST)['"`]|['"`](GET|POST)['"`]\s*[!=]==?\s*[\w.]*method/i.test(sw) || workbox,
     updateFlow: /skipWaiting|clients\.claim/.test(sw) && /controllerchange|updatefound|\.waiting\b|SKIP_WAITING/.test(all),
@@ -193,8 +202,7 @@ export function auditDir(dirArg) {
   checks.push(check("minimum", "icon-files", !iconIssues.length, `icon files exist and match their declared sizes${iconIssues.length ? ` (${list(iconIssues)})` : ""}`, "fix the icon paths or regenerate the images at the sizes the manifest declares"));
 
   checks.push(check("minimum", "start_url", typeof mf.start_url === "string", "manifest has start_url", 'set start_url (usually "/" or "./")'));
-  const modes = [mf.display, ...(Array.isArray(mf.display_override) ? mf.display_override : [])].filter(Boolean);
-  checks.push(check("minimum", "display", modes.some((d) => APP_DISPLAY.has(d)), `display is app-like (${modes.join(", ") || "browser by default"})`, 'set display to "standalone" (or "minimal-ui" for multi-page sites without their own navigation)'));
+  checks.push(check("minimum", "display", APP_DISPLAY.has(mf.display), `display is app-like (${mf.display ?? "browser by default"})`, 'set display itself to "standalone" (or "minimal-ui" for multi-page sites without their own navigation; iOS treats minimal-ui as browser); display_override only adds modes some browsers try first'));
   checks.push(check("minimum", "prefer-web", mf.prefer_related_applications !== true, "prefer_related_applications is not true", "remove prefer_related_applications, or set it to false: true blocks install in Chromium"));
 
   const noViewport = pages.filter((p) => !p.viewport).map((p) => p.file);
@@ -233,7 +241,7 @@ export function auditDir(dirArg) {
   checks.push(check("minimum", "sw-offline", sw.offlineFallback, "service worker serves an offline fallback", "precache an offline page and return it when a navigation request fails"));
 
   // ---- compatible ----------------------------------------------------------
-  checks.push(check("compatible", "id", typeof mf.id === "string", "manifest has an explicit id", 'set id (e.g. "/") so the installed app keeps its identity if start_url ever changes'));
+  checks.push(check("compatible", "id", typeof mf.id === "string", "manifest has an explicit id", 'set id (e.g. "/") so the installed app keeps its identity if start_url ever changes; navigator.install() with no arguments needs it'));
   if (typeof mf.scope === "string" && typeof mf.start_url === "string") {
     const base = new URL(manifestFile ? `/${manifestFile}` : "/", "https://app.invalid");
     const scope = new URL(mf.scope, base).pathname;
@@ -270,7 +278,7 @@ export function auditDir(dirArg) {
     else if (long > short * 2.3) shotIssues.push(`${shot.src} is ${actual}: aspect ratio over 2.3`);
   }
   checks.push(check("compatible", "screenshots", wide && narrow && !shotIssues.length, `screenshots for wide and narrow screens (${shots.length} found${shotIssues.length ? `; ${list(shotIssues)}` : ""})`, 'add screenshots with form_factor "wide" (desktop) and "narrow" (mobile), 320–3840 px a side, aspect ratio ≤ 2.3, at the sizes they declare'));
-  checks.push(check("compatible", "apple-touch-icon", entry.appleTouchIcon, `entry page ${entry.file} has an apple-touch-icon`, '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"> (180x180, opaque background) for iOS and iPadOS home screens'));
+  checks.push(check("compatible", "apple-touch-icon", entry.appleTouchIcon, `entry page ${entry.file} has an apple-touch-icon`, '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"> (180x180, opaque background): iOS falls back to manifest icons since 15.4, but this one wins when present and controls the home-screen look'));
   checks.push(check("compatible", "theme-color-meta", entry.themeColor, `entry page ${entry.file} has <meta name="theme-color">`, "add a theme-color meta (optionally one per prefers-color-scheme) matching manifest theme_color"));
   const noLang = pages.filter((p) => !p.lang || !p.title).map((p) => p.file);
   checks.push(check("compatible", "lang-title", !noLang.length, `every page has <html lang> and a <title>${noLang.length ? ` (missing: ${list(noLang)})` : ""}`, "set lang on <html> and a meaningful <title>: screen readers and app switchers use them"));
