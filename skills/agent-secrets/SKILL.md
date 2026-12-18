@@ -39,11 +39,12 @@ Paths below are relative to this skill's directory; `--env` is relative to your 
      --title "Discord sign-in" --note "Add the redirect URL before copying the secret."
    ```
 
-   - The first stdout line is `url: http://127.0.0.1:PORT/TOKEN`. Give that URL to the person and say which keys it asks for and where to find them.
+   - The page opens in the person's browser. The first stdout line is `url: http://127.0.0.1:PORT/TOKEN`. Give that URL to the person too, in case the browser didn't open or they're on another screen, and say which keys it asks for and where to find them.
    - A hint after `:` shows under the field. Use it to say where the value comes from.
    - `--overwrite` asks for keys that already have a value (to rotate one, or when the person says they entered the wrong one).
    - `--lan` lets the person open the page on their phone on the same network. It serves plain HTTP, so use it only if they ask.
    - `--timeout SECONDS` (default 900).
+   - `--no-open` only prints the URL (also `AGENT_SECRETS_NO_OPEN=1`), for a machine without a desktop browser.
    - `--store auto|plain|sops` (default `auto`): see below.
 
 3. **Read the result** when the command exits:
@@ -79,5 +80,6 @@ Committing the encrypted file is a normal change: commit it like any other once 
 
 - Requires Node.js 26+. sops mode also needs `sops` on PATH (`AGENT_SECRETS_SOPS` overrides the binary).
 - The page takes one answer, then closes; if you need a new page, run `request` again. The fields ask browsers and password managers not to autofill, but tell the person to check anyway.
-- The page refuses requests for any other Host (DNS rebinding) or Origin, and bodies over 64 KiB.
+- The page refuses requests for any other Host (DNS rebinding), cross-origin or cross-site posts, posts without its own CSRF token, and bodies over 64 KiB.
+- When it's saved, the page lists the keys it wrote, counts down "Saved — closing in 3…2…1" and closes the tab. "Keep open" or Escape stops it, and if the browser won't let it close, it says "Saved — you can close this tab". That countdown is the page's only script, allowed by a CSP nonce.
 - Comments, ordering and other keys in the file are kept.
