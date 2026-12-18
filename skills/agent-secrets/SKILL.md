@@ -81,5 +81,5 @@ Committing the encrypted file is a normal change: commit it like any other once 
 - Requires Node.js 26+. sops mode also needs `sops` on PATH (`AGENT_SECRETS_SOPS` overrides the binary).
 - The page takes one answer, then closes; if you need a new page, run `request` again. The fields ask browsers and password managers not to autofill, but tell the person to check anyway.
 - The page refuses requests for any other Host (DNS rebinding), cross-origin or cross-site posts, posts without its own CSRF token, and bodies over 64 KiB.
-- When it's saved, the page says "Saved — you can close this tab" and lists the keys it wrote.
+- When it's saved, the page lists the keys it wrote, counts down "Saved — closing in 3…2…1" and closes the tab. "Keep open" or Escape stops it, and if the browser won't let it close, it says "Saved — you can close this tab". That countdown is the page's only script, allowed by a CSP nonce.
 - Comments, ordering and other keys in the file are kept.

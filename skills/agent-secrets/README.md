@@ -70,11 +70,15 @@ Exit codes: 0 done, 1 error (nothing written), 2 usage, 3 nobody answered,
 - The page lives behind a 128-bit random token, accepts one valid answer and
   closes. It refuses requests whose `Host` or `Origin` isn't its own (so a
   web page can't reach it through DNS rebinding), cross-site posts, and posts
-  without the page's own CSRF token. It sends `no-store`, a strict CSP and no
-  script, and never echoes what was typed.
+  without the page's own CSRF token. It sends `no-store` and a strict CSP. The
+  form has no script; the saved page's closing countdown is the only one,
+  allowed by a per-response nonce. Nothing typed is ever echoed back.
 - The page works on a phone-sized screen, by keyboard and with a screen
   reader. Hints are tied to their fields, problems are announced, and the
-  field at fault is marked. It ends on "Saved — you can close this tab".
+  field at fault is marked. After saving it counts down "Saved — closing in
+  3…2…1" (announced politely) and closes the tab. "Keep open" or Escape
+  stops it, and if the browser won't let it close it says "Saved — you can
+  close this tab".
 - The browser is opened with the URL as an argument, never through a shell.
 - The fields ask browsers and password managers not to autofill, since a
   silently filled saved password is the easiest way to store the wrong value.

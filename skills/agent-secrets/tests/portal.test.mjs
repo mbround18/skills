@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { describe, it } from "node:test";
 
 import { parseKeySpec } from "../scripts/envfile.mjs";
-import { esc, formPage, same, serve } from "../scripts/portal.mjs";
+import { closingScript, esc, formPage, same, savedPage, serve } from "../scripts/portal.mjs";
 
 const keys = ["API_TOKEN:Settings → Tokens", "OTHER"].map(parseKeySpec);
 const text = { title: "Test <page>", note: "a & b", target: "/tmp/x/.env", sops: false };
@@ -62,6 +62,29 @@ describe("page", () => {
   it("says where values go", () => {
     assert.match(formPage(text, keys), /readable only by its owner/);
     assert.match(formPage({ ...text, sops: true }, keys), /Encrypted with sops/);
+  });
+});
+
+describe("saved page", () => {
+  const html = savedPage(text, keys, "n".repeat(32));
+  it("reads 'you can close this tab' without script, in a polite live region", () => {
+    assert.match(html, /<p class="done" id="closing" role="status" aria-live="polite">Saved — you can close this tab<\/p>/);
+    assert.match(html, /<code>API_TOKEN<\/code>/);
+  });
+  it("offers a Keep open button, hidden until the countdown starts", () => {
+    assert.match(html, /<button type="button" class="secondary" id="keep" hidden>Keep open<\/button>/);
+  });
+  it("carries the countdown script under its nonce", () => {
+    const script = html.match(/<script nonce="n{32}">([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(script, "no nonce'd script");
+    for (const part of ["Saved — closing in ", "window.close()", "window.closed", "Saved — you can close this tab", '"Escape"', "k.focus()", "setInterval(tick,1000)", "let n=3"]) {
+      assert.ok(script.includes(part), part);
+    }
+    assert.ok(!/animation|transition/.test(html), "nothing animates");
+  });
+  it("escapes the nonce and keeps the form script-free", () => {
+    assert.ok(closingScript('"><x').startsWith('<script nonce="&quot;&gt;&lt;x">'));
+    assert.ok(!formPage(text, keys, { csrf: "c".repeat(32) }).includes("<script"));
   });
 });
 
@@ -125,6 +148,8 @@ describe("serve", () => {
     const saved = await res.text();
     assert.ok(!saved.includes("tok-123"));
     assert.match(saved, /Saved — you can close this tab/);
+    const nonce = saved.match(/<script nonce="([0-9a-f]{32})">/)[1];
+    assert.match(res.headers.get("content-security-policy"), new RegExp(`script-src 'nonce-${nonce}'`));
     const values = await portal.result;
     assert.equal(values.get("API_TOKEN").expose(), "tok-123");
     assert.equal(values.get("OTHER").expose(), "o");

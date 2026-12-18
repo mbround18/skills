@@ -1,5 +1,7 @@
 // The web form: one page behind a random token that accepts one valid
-// answer, then closes. Posts must carry the page's own CSRF token. Values go from the form to the caller and nowhere
+// answer, then closes. Posts must carry the page's own CSRF token. The
+// form has no script; the saved page carries one nonce'd script, the
+// closing countdown, and never any value. Values go from the form to the caller and nowhere
 // else: never into a response, a log or the URL. No script on the page.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -42,7 +44,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .problems{padding:.8rem 1rem;border:2px solid var(--err);border-radius:10px;color:var(--err)}
 .problems:focus{outline:3px solid var(--focus)}
 .problems ul{margin:.3rem 0 0;padding-left:1.2rem}
-.done{font-size:1.1rem}
+.done{font-size:1.1rem;font-weight:600}
+#keep{margin:.2rem 0 1rem;width:auto;border:2px solid var(--line);background:transparent;color:var(--fg)}
 .muted{color:var(--muted);font-size:.9rem}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;overflow-wrap:anywhere}
 .keys{list-style:none;padding:0;margin:0 0 .8rem}
@@ -119,11 +122,48 @@ export function formPage(text, keys, { problems = [], invalid = [], csrf = "", t
   return shell(title, body);
 }
 
-export function savedPage(text, keys = []) {
+/**
+ * The end state's countdown: "Saved — closing in 3…2…1" in a polite live
+ * region, then window.close(). Browsers only let a script close a tab it
+ * opened, so if the tab is still there shortly after, the text falls back
+ * to "you can close this tab" and never looks stuck. "Keep open" (focused,
+ * so Enter or Space stops it) and Escape cancel. Text only: nothing moves,
+ * so prefers-reduced-motion has nothing to turn off. Without script, the
+ * page simply reads "Saved — you can close this tab".
+ */
+export function closingScript(nonce, done = "Saved") {
+  const fallback = JSON.stringify(`${done} — you can close this tab`);
+  const kept = JSON.stringify(`${done} — kept open. You can close this tab when you're ready.`);
+  const counting = JSON.stringify(`${done} — closing in `);
+  return (
+    `<script nonce="${esc(nonce)}">(()=>{` +
+    `const m=document.getElementById("closing"),k=document.getElementById("keep");if(!m||!k)return;` +
+    `let n=3,t=null;` +
+    `const off=()=>{clearInterval(t);t=null;k.hidden=true;document.removeEventListener("keydown",key)};` +
+    `const keep=()=>{off();m.textContent=${kept}};` +
+    `const key=(e)=>{if(e.key==="Escape")keep()};` +
+    `const tick=()=>{if(n>0){m.textContent=${counting}+n+"…";n--;return}` +
+    `off();window.close();setTimeout(()=>{if(!window.closed)m.textContent=${fallback}},400)};` +
+    `k.hidden=false;k.addEventListener("click",keep);document.addEventListener("keydown",key);` +
+    `tick();t=setInterval(tick,1000);k.focus()` +
+    `})()</script>`
+  );
+}
+
+/** The live line and the Keep open button the countdown drives. */
+export function closingMarkup(done = "Saved") {
+  return (
+    `<p class="done" id="closing" role="status" aria-live="polite">${esc(done)} — you can close this tab</p>` +
+    '<button type="button" class="secondary" id="keep" hidden>Keep open</button>'
+  );
+}
+
+export function savedPage(text, keys = [], nonce = null) {
   const names = keys.map((k) => `<li><strong aria-hidden="true">✓</strong> <code>${esc(k.name)}</code></li>`).join("");
   return shell(
     "Saved",
-    `<h1>Saved — you can close this tab</h1>${names ? `<ul class="keys">${names}</ul>` : ""}<p class="done">${where(text)}</p><p class="muted">This page is closed now. Your agent was told which keys were saved, never their values.</p>`,
+    `<h1>Saved</h1>${closingMarkup("Saved")}` +
+      `${names ? `<ul class="keys">${names}</ul>` : ""}<p>${where(text)}</p><p class="muted">This page is closed now. Your agent was told which keys were saved, never their values.</p>${nonce ? closingScript(nonce, "Saved") : ""}`,
   );
 }
 
@@ -145,6 +185,13 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
+
+/** Headers for an end page: the same CSP, plus one script by its nonce. */
+export function endHeaders(nonce) {
+  return {
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+  };
+}
 
 function send(res, status, html, extra = {}) {
   res.writeHead(status, { ...HEADERS, ...extra });
@@ -274,7 +321,8 @@ export function serve({ host = "127.0.0.1", port = 0, urlHost = "127.0.0.1", key
     // "close" also fires when the browser hangs up before the page arrives:
     // the values were received either way.
     res.on("close", () => finish(() => settle.resolve(checked.values)));
-    send(res, 200, savedPage(text, keys), { Connection: "close" });
+    const nonce = newToken();
+    send(res, 200, savedPage(text, keys, nonce), { Connection: "close", ...endHeaders(nonce) });
   }
 
   let timer;
