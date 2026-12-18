@@ -29,8 +29,9 @@ node scripts/stopgaps.mjs scan [--roots ~/development]
 
 1. **A shared session first.** Call `ListAgents` and look for a session
    running in the shared repo. If there is one, `SendMessage` it the
-   proposal (the same five parts as below) instead of writing a file, and
-   skip to step 4.
+   proposal (the problem, the proposed API or behaviour, the consumer and
+   its call site, acceptance criteria, and whether it's blocking) instead of
+   writing a file, and skip to step 4.
 2. **Otherwise write the file.** Run `propose <short-name> --from
    <project>`, with `--blocking` if the project can't ship without it. The
    short name is lowercase words with hyphens, saying what the thing is

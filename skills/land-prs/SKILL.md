@@ -13,10 +13,10 @@ Merges a repo's open PRs and leaves the default branch, local and remote,
 in sync with nothing stale left behind. The script decides and explains;
 you carry out the steps that need judgement or the gitops tools.
 
-Commands are relative to this skill's directory (the folder holding this
-SKILL.md): run from there, or give the script's absolute path. Run them with
-the target repo as the working directory, e.g. `cd <repo> && node
-<skill-dir>/scripts/land.mjs status`.
+Run every command from inside the target repo: the script works on the repo
+in its working directory. The `scripts/land.mjs` path below is
+relative to this skill's directory, so give it as an absolute path, e.g.
+`cd <repo> && node <skill-dir>/scripts/land.mjs status`.
 
 ```bash
 node scripts/land.mjs status
