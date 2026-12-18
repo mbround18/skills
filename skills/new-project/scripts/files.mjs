@@ -102,7 +102,13 @@ export const pnpmWorkspace = () => `packages:
 /** Makefile: build depends on gc, so target/ and the BuildKit cache never grow unbounded. */
 export function makefile(p) {
   const tab = "\t";
-  const lines = ["GC_DAYS ?= 14", p.docker && "GC_DOCKER_KEEP ?= 40GB", "", `.PHONY: build check test gc${p.graphql ? " schema" : ""}`, ""];
+  const lines = [
+    "GC_DAYS ?= 14",
+    p.docker && "GC_DOCKER_KEEP ?= 40GB",
+    "",
+    `.PHONY: build check test gc${p.rust ? " gc-incremental gc-build-dir" : ""}${p.graphql ? " schema" : ""}`,
+    "",
+  ];
   lines.push("build: gc");
   if (p.web) lines.push(`${tab}pnpm install --frozen-lockfile`, `${tab}pnpm -r build`);
   if (p.rust) lines.push(`${tab}cargo build --workspace`);
@@ -133,7 +139,19 @@ export function makefile(p) {
         ]
       : []),
     "# Housekeeping never fails the build: missing tools or a stopped daemon only print a note.",
-    "gc:",
+    ...(p.rust
+      ? [
+          "# cargo-sweep misses incremental caches and cargo 1.100's build/<crate>/<hash>/ layout; these scripts cover them",
+          "# and skip any profile that is building.",
+          "gc-incremental:",
+          `${tab}@scripts/gc-incremental.sh`,
+          "",
+          "gc-build-dir:",
+          `${tab}@scripts/gc-build-dir.sh`,
+          "",
+          "gc: gc-incremental gc-build-dir",
+        ]
+      : ["gc:"]),
   );
   if (p.rust) {
     lines.push(
@@ -143,13 +161,20 @@ export function makefile(p) {
   }
   if (p.docker) {
     lines.push(
-      `${tab}@if docker info >/dev/null 2>&1; then docker builder prune -f --max-used-space $(GC_DOCKER_KEEP) >/dev/null || true; \\`,
+      `${tab}@if docker info >/dev/null 2>&1; then docker builder prune -f --max-used-space $(GC_DOCKER_KEEP) | sed -n 's/^Total:[[:space:]]*/gc: docker build cache freed /p' || true; \\`,
       `${tab}else echo "note: docker isn't running; skipped the build-cache prune"; fi`,
     );
   }
   if (!p.rust && !p.docker) lines.push(`${tab}@true`);
   return `${lines.filter((l) => l !== false).join("\n")}\n`;
 }
+
+/**
+ * The gc scripts Rust projects get under scripts/. gc-incremental.sh is
+ * mbround18-shared's; gc-build-dir.sh is the stopgap its inbox spec
+ * (2026-12-13-gc-build-dir-pass) proposes, until mbr-gen ships one.
+ */
+export const gcScript = (name) => readFileSync(new URL(`../assets/scripts/${name}`, import.meta.url), "utf8");
 
 /** Axum server that serves the built frontend from a runtime-configurable directory. */
 export const axumMain = (p = {}) => `use std::net::SocketAddr;
@@ -310,7 +335,7 @@ ${p.web ? "- End-to-end tests use Playwright, split per feature so each runs alo
 
 ## Disk hygiene
 
-\`make gc\` (run by \`make build\`) trims ${[p.rust && "`target/` output older than `GC_DAYS` (14) days", p.docker && "the Docker build cache to `GC_DOCKER_KEEP` (40GB)"].filter(Boolean).join(" and ") || "nothing yet"}. It never fails the build.
+\`make gc\` (run by \`make build\`) trims ${[p.rust && "`target/` output older than `GC_DAYS` (14) days, incremental caches (newest 2 builds per crate, `GC_INCREMENTAL_MAX_MB` per profile) and stale `target/<profile>/build/<crate>/<hash>/` dirs, skipping any profile that is building", p.docker && "the Docker build cache to `GC_DOCKER_KEEP` (40GB)"].filter(Boolean).join(" and ") || "nothing yet"}. It never fails the build.
 `;
 
 export const guidesReadme = (p) => `# ${p.name} guides

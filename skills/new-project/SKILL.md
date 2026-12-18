@@ -27,7 +27,7 @@ layout, housekeeping, Docker, licence and docs.
 Every layout also gets:
 - `git init` on `main`
 - `.gitignore`, a `LICENSE` (BSD-3-Clause by default), `README.md` with the Discord link, `CONTRIBUTING.md` and `docs/guides/`
-- a `Makefile` with `build` (which runs `gc` first), `check`, `test` and `gc`. `gc` runs `cargo sweep` and caps the Docker build cache, and never fails the build.
+- a `Makefile` with `build` (which runs `gc` first), `check`, `test` and `gc`. `gc` runs `cargo sweep`, prunes what it misses with `scripts/gc-incremental.sh` and `scripts/gc-build-dir.sh` (incremental caches, and cargo 1.100's `build/<crate>/<hash>/` dirs; both skip a profile that is building), caps the Docker build cache and says what it freed, and never fails the build.
 - unless `--no-docker`: a multi-stage `Dockerfile` (cargo-chef for Rust, `pnpm fetch` for the web app, assets copied beside the binary, never embedded), `.dockerignore`, and `compose.yaml` with `restart: ${RESTART_POLICY:-no}`
 
 ### The GraphQL contract (`rust-react`, unless `--no-graphql`)

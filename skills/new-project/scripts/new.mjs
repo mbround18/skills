@@ -144,6 +144,11 @@ export function plan(opts) {
   }
 
   steps.push({ write: "Makefile", content: files.makefile(p) });
+  if (p.rust) {
+    for (const name of ["gc-incremental.sh", "gc-build-dir.sh"]) {
+      steps.push({ write: `scripts/${name}`, content: files.gcScript(name), mode: 0o755 });
+    }
+  }
   if (p.docker) {
     steps.push(
       { write: "Dockerfile", content: files.dockerfile(p) },
@@ -181,7 +186,7 @@ export function execute(steps, root, { log = () => {}, env = process.env } = {})
     } else if (s.write) {
       const path = join(root, s.write);
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, s.content);
+      writeFileSync(path, s.content, s.mode ? { mode: s.mode } : undefined);
     } else if (s.json) {
       const path = join(root, s.json);
       const obj = applyJson(JSON.parse(readFileSync(path, "utf8")), s);
