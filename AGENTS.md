@@ -43,6 +43,16 @@ automatically — it fails the build if any skill is missing a piece.
 - `SKILL.md` command examples use paths relative to the skill's directory
   and must say so ("relative to this skill's directory"); an agent's working
   directory is usually the user's project, not the skill.
+- Local pages: a skill that serves a page on a local port (a one-time
+  portal like `agent-confirm` or `agent-secrets`) opens it in the person's
+  browser itself, with agent-confirm's `openBrowser(url)` — copy it, since
+  skills install standalone and can't import each other. It passes the
+  URL as argv (`open`, `rundll32 url.dll,FileProtocolHandler`, or
+  `xdg-open` only when `DISPLAY`/`WAYLAND_DISPLAY` is set), never through
+  a shell. Always print `url: <url>` to stderr too, so the agent can
+  relay it when no browser opens, and offer `--no-open` plus a
+  `<SKILL_NAME>_NO_OPEN` env var to skip opening. The governance suite
+  checks any skill whose scripts call `createServer(`.
 - Every commit must be GPG/SSH-signed. No `--no-gpg-sign`, no unsigned
   fallback — if signing fails, stop and tell the user.
 - Never include a Claude session link or `Claude-Session:` line in anything

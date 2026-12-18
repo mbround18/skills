@@ -112,6 +112,20 @@ describe("every skill", () => {
         }
       });
 
+      it("opens its local page in the browser, like agent-confirm, if it serves one", () => {
+        const src = scriptFiles(join(dir, "scripts")).map((f) => readFileSync(f, "utf8")).join("\n");
+        if (!/\bcreateServer\(/.test(src)) return;
+        const envVar = `${name.toUpperCase().replace(/-/g, "_")}_NO_OPEN`;
+        for (const [re, what] of [
+          [/\bopenBrowser\(/, "open the page with openBrowser(url) once the server is listening"],
+          [/url: \$\{/, 'print "url: <url>" to stderr, so the agent can relay it when no browser opens'],
+          [/["']no-open["']/, "offer a --no-open flag"],
+          [new RegExp(`\\b${envVar}\\b`), `honour ${envVar}`],
+        ]) {
+          assert.match(src, re, `${name} serves a local page but doesn't ${what} (see AGENTS.md, "Local pages")`);
+        }
+      });
+
       it("says what its SKILL.md script paths are relative to", () => {
         const skillMd = readFileSync(join(dir, "SKILL.md"), "utf8");
         if (!/node scripts\//.test(skillMd)) return;
