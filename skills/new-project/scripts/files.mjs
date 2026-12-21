@@ -170,9 +170,9 @@ export function makefile(p) {
 }
 
 /**
- * The gc scripts Rust projects get under scripts/. gc-incremental.sh is
- * mbround18-shared's; gc-build-dir.sh is the stopgap its inbox spec
- * (2026-12-13-gc-build-dir-pass) proposes, until mbr-gen ships one.
+ * The gc scripts Rust projects get under scripts/: copies of mbround18-shared's
+ * own (gc-build-dir.sh is mbr-gen's template copy, spec 020 plus the per-unit
+ * GC_BUILD_KEEP cap). Refresh them from there when it changes.
  */
 export const gcScript = (name) => readFileSync(new URL(`../assets/scripts/${name}`, import.meta.url), "utf8");
 
