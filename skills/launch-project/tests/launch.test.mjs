@@ -22,6 +22,7 @@ import {
   resolveProject,
   shQuote,
   which,
+  devPrefix,
 } from "../scripts/launch.mjs";
 
 describe("shQuote", () => {
@@ -333,4 +334,17 @@ describe("parseArgs --permission-mode", () => {
   it("reads the mode", () => {
     assert.equal(parseArgs(["p", "--permission-mode", "bypassPermissions"]).opts.permissionMode, "bypassPermissions");
   });
+});
+
+it("devPrefix routes through dev when it is installed, unless LAUNCH_PROJECT_NO_DEV=1", () => {
+  const saved = process.env.LAUNCH_PROJECT_NO_DEV;
+  try {
+    process.env.LAUNCH_PROJECT_NO_DEV = "1";
+    assert.deepEqual(devPrefix(), []);
+    delete process.env.LAUNCH_PROJECT_NO_DEV;
+    assert.deepEqual(devPrefix(), which("dev") ? ["dev"] : []);
+  } finally {
+    if (saved === undefined) delete process.env.LAUNCH_PROJECT_NO_DEV;
+    else process.env.LAUNCH_PROJECT_NO_DEV = saved;
+  }
 });

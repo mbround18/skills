@@ -72,6 +72,10 @@ It waits up to 30 seconds for the session to come up, then prints one of:
 Without tmux it falls back to a plain terminal window, which `list`, `close`
 and `trust` can't see into.
 
+When the workstation's `dev` command (dev-cli) is installed, the session runs
+through it: claude lands in dev.slice, memory-capped and below the desktop, and
+so does a tmux server the launch starts. `LAUNCH_PROJECT_NO_DEV=1` turns that off.
+
 ### List
 
 One line per running session: name, folder, uptime, state (running, or
