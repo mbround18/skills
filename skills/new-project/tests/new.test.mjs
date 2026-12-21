@@ -89,7 +89,9 @@ describe("plan", () => {
       assert.match(step.content, /flock -n/, `${f} skips a profile that is building`);
       assert.match(step.content, /\nexit 0\n$/, `${f} never fails the build`);
     }
-    assert.match(written(stepsFor("rust"), "scripts/gc-build-dir.sh"), /TODO\(shared\): 2026-12-13-gc-build-dir-pass/);
+    // The shared script (mbr-gen's template copy), with its per-unit cap.
+    assert.match(written(stepsFor("rust"), "scripts/gc-build-dir.sh"), /GC_BUILD_KEEP/);
+    assert.doesNotMatch(written(stepsFor("rust"), "scripts/gc-build-dir.sh"), /TODO\(shared\)/);
     const web = written(stepsFor("web"), "Makefile");
     assert.doesNotMatch(web, /gc-incremental|gc-build-dir/);
     assert.equal(written(stepsFor("web"), "scripts/gc-incremental.sh"), undefined);

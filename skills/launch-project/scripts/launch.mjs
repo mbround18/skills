@@ -195,6 +195,15 @@ export function tmux(args, socket = process.env.LAUNCH_PROJECT_TMUX_SOCKET) {
   return spawnSync("tmux", [...(socket ? ["-L", socket] : []), ...args], { encoding: "utf8" });
 }
 
+/**
+ * The `dev` prefix when the workstation's `dev` command is installed (dev-cli), so what
+ * it starts runs in dev.slice: memory-capped and below the desktop. Empty otherwise,
+ * or with LAUNCH_PROJECT_NO_DEV=1.
+ */
+export function devPrefix() {
+  return process.env.LAUNCH_PROJECT_NO_DEV !== "1" && which("dev") ? ["dev"] : [];
+}
+
 function tmuxPrefix(socket = process.env.LAUNCH_PROJECT_TMUX_SOCKET) {
   return ["tmux", ...(socket ? ["-L", socket] : [])];
 }
@@ -508,7 +517,12 @@ function launch(projectArg, opts) {
   const taken = tmux(["list-sessions", "-F", "#{session_name}"]).stdout?.split("\n").filter(Boolean) ?? [];
   const name = uniqueName(sessionBaseName(opts.sessionName, dir), taken);
   const claudeCmd = claudeCommand({ sessionName: name, permissionMode: opts.permissionMode, prompt });
-  const started = tmux(["new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...claudeCmd]);
+  // Through `dev` twice over: a tmux server this starts lands in dev.slice, and claude
+  // runs there even when the server was already running outside it.
+  const dev = devPrefix();
+  const started = dev.length
+    ? spawnSync(dev[0], [...tmuxPrefix(), "new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...dev, ...claudeCmd], { encoding: "utf8" })
+    : tmux(["new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...claudeCmd]);
   if (started.status !== 0) throw new Error(`tmux couldn't start the session: ${started.stderr.trim()}`);
   tmux(["set-option", "-t", `=${name}:`, TAG, dir]);
 
