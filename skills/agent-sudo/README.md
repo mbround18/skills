@@ -47,6 +47,10 @@ node scripts/agent-sudo.mjs --reason "nginx has a new config" -- systemctl reloa
 node scripts/agent-sudo.mjs --reason "upgrade the builder" --as-me -- make builder
 ```
 
+For a tool that works on another machine, such as Ansible, the agent is told to
+test the connection first, so you're only asked once it can get there. It never
+accepts an unknown host key for you.
+
 For `make`, the window also lists what it would run. That list comes from
 `make -n`, which can itself run small parts of a Makefile (`$(shell ...)` and
 lines starting with `+`) before you approve. They run as you, without root.
