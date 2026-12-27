@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The side the person sees. Reads the request once, shows it, and runs that
-// same in-memory copy after a typed "yes", so the file can't be swapped
+// same in-memory copy after a typed "y", so the file can't be swapped
 // between reading and running.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -131,9 +131,9 @@ async function main(dir) {
   const gone = () => !existsSync(join(dir, "request.json")) || existsSync(join(dir, "claim")) || !alive(req.pid);
   process.stdout.write("\x1b[2J\x1b[H\x1b]0;agent-sudo\x07");
   console.log(render(req));
-  const answer = await question('  Type "yes" to run it, or anything else to cancel: ', gone);
+  const answer = await question('  Run it? [y/N] ', gone);
 
-  if (answer?.trim().toLowerCase() !== "yes") {
+  if (!/^y(es)?$/i.test(answer?.trim() ?? "")) {
     const expired = answer === null && gone();
     if (!expired) finish({ status: "declined" });
     console.log(expired ? "\n\n  The agent stopped waiting. Nothing was run." : "\n\n  Cancelled. Nothing was run.");

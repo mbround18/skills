@@ -28,7 +28,7 @@ function person(keys, seen = {}, then = () => {}) {
     let ending = false;
     child.stdout.setEncoding("utf8").on("data", (c) => {
       seen.text += c;
-      if (!asked && seen.text.includes("anything else to cancel: ")) {
+      if (!asked && seen.text.includes("[y/N] ")) {
         asked = true;
         if (keys !== null) child.stdin.write(keys);
         then(child);
@@ -55,6 +55,12 @@ describe("the window", () => {
     await seen.closed;
   });
 
+  for (const keys of ["y", "Y", " yes "]) {
+    it(`takes "${keys}" as a yes`, async () => {
+      assert.equal((await go(request(["/bin/true"]), person(`${keys}\r`))).status, "ran");
+    });
+  }
+
   it("reports a failing command", async () => {
     const r = await go(request(["/bin/false"]), person("yes\r"));
     assert.equal(r.exitCode, 1);
@@ -66,7 +72,7 @@ describe("the window", () => {
     assert.equal(r.output.trim(), "hello there");
   });
 
-  for (const [name, keys] of [["n", "n\r"], ["y", "y\r"], ["just Enter", "\r"], ["Ctrl-C", "\x03"], ["Ctrl-D", "\x04"]]) {
+  for (const [name, keys] of [["n", "n\r"], ["just Enter", "\r"], ["anything else", "yep\r"], ["Ctrl-C", "\x03"], ["Ctrl-D", "\x04"]]) {
     it(`runs nothing on ${name}`, async () => {
       const file = join(tmp, `no-${name}`);
       const r = await go(request(["/usr/bin/touch", file]), person(keys));

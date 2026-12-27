@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // agent-sudo: an agent asks for one simple command that needs the person's
 // password. A terminal window shows the exact command; the person types
-// "yes" and then their password there. The agent never sees the password and
+// "y" and then their password there. The agent never sees the password and
 // gets back one JSON line.
 
 import { spawn } from "node:child_process";

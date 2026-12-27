@@ -1,11 +1,11 @@
 ---
 name: agent-sudo
-description: Run one simple command that needs the person's password (sudo on this machine, or a tool that asks for a password itself, such as make or ansible) in a terminal window that shows the full command and waits for them to type yes. Use whenever a step fails with "a password is required" or "a terminal is required", needs root, or you're about to tell the person to run a sudo command themselves. The agent never sees the password; it gets back the exit code. No answer is never a yes.
+description: Run one simple command that needs the person's password (sudo on this machine, or a tool that asks for a password itself, such as make or ansible) in a terminal window that shows the full command and waits for their y (the default is no). Use whenever a step fails with "a password is required" or "a terminal is required", needs root, or you're about to tell the person to run a sudo command themselves. The agent never sees the password; it gets back the exit code. No answer is never a yes.
 ---
 
 # agent-sudo
 
-Opens a terminal window that shows one command, why you need it, and where it runs. The person types `yes`, then their password, in that window. You get one JSON line back.
+Opens a terminal window that shows one command, why you need it, and where it runs. The person types `y`, then their password, in that window. You get one JSON line back.
 
 ## Steps
 

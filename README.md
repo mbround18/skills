@@ -55,7 +55,7 @@ node skills/agent-secrets/scripts/agent-secrets.mjs request --env .env --key "AP
 ### [agent-sudo](skills/agent-sudo)
 
 Lets an agent ask for one command that needs your password. A terminal window
-shows the exact command, folder and reason; you type `yes`, then your password,
+shows the exact command, folder and reason; you type `y`, then your password,
 right there. The agent never sees the password and gets back the exit code.
 Shells, pipes, inline code and programs your own account can edit are refused.
 

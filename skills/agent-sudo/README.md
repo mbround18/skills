@@ -2,8 +2,8 @@
 
 Let a coding agent ask for the one command that needs your password. A
 terminal window opens and shows the exact command, the folder, the machine and
-the agent's reason. Type `yes`, then your password, in that window. Anything
-else cancels. The agent never sees the password; it only learns how the command
+the agent's reason. Type `y`, then your password, in that window. Enter or
+anything else cancels. The agent never sees the password; it only learns how the command
 ended.
 
 ```
@@ -18,7 +18,7 @@ ended.
 
     /usr/bin/sudo -k -- /usr/bin/systemctl reload nginx
 
-  Type "yes" to run it, or anything else to cancel:
+  Run it? [y/N]
 ```
 
 ## Install
@@ -78,7 +78,7 @@ lines starting with `+`) before you approve. They run as you, without root.
 - Tell you whether a command is wise. The refusal list catches common traps, not
   every program that can run others as root. Read the command.
 - Look inside scripts or playbooks started with `--as-me`.
-- Ask for a password where your `sudo` setup doesn't need one. Then your `yes`
+- Ask for a password where your `sudo` setup doesn't need one. Then your `y`
   is the only step.
 
 ## Tests
