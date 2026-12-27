@@ -35,6 +35,8 @@ Usage: agent-sudo --reason TEXT [options] -- PROGRAM [ARG ...]
                      once approved, give up on the command after this long.
                      Default: 300 for one that restarts a machine, which may
                      never come back; no limit for anything else
+  --plain            don't put the time and machine in front of each output
+                     line; for a command that draws on the screen
   --check            only check the request; opens no window, runs nothing
 
 stdout: one JSON line, {"status":"ran","exitCode":0,"signal":null}.
@@ -55,6 +57,7 @@ export function parseCli(argv) {
         "share-output": { type: "boolean", default: false },
         timeout: { type: "string", default: "570" },
         "run-limit": { type: "string" },
+        plain: { type: "boolean", default: false },
         check: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -69,7 +72,7 @@ export function parseCli(argv) {
   if (limit !== undefined && !(limit > 0 && limit <= 86400)) throw new Refused("--run-limit is seconds, above 0 and at most 86400");
   const cwd = resolve(v.cwd);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Refused(`no such folder: ${cwd}`);
-  return { command, reason: v.reason, asMe: v["as-me"], cwd, shareOutput: v["share-output"], timeoutMs: timeout * 1000, runLimit: limit, check: v.check };
+  return { command, reason: v.reason, asMe: v["as-me"], cwd, shareOutput: v["share-output"], timeoutMs: timeout * 1000, runLimit: limit, plain: v.plain, check: v.check };
 }
 
 /** What `make` would run. Detached, so nothing it starts can prompt on a terminal. */
@@ -154,7 +157,7 @@ async function main(argv) {
   if (process.platform !== "linux") throw new Error("agent-sudo only supports Linux");
   if (process.getuid() === 0) throw new Error("this is already running as root, so there's nobody to ask");
   const { argv: run, notes } = check(opts);
-  const request = { argv: run, notes, reason: opts.reason.trim(), cwd: opts.cwd, asMe: opts.asMe, shareOutput: opts.shareOutput, runLimit: runLimit(run, opts.runLimit) };
+  const request = { argv: run, notes, reason: opts.reason.trim(), cwd: opts.cwd, asMe: opts.asMe, shareOutput: opts.shareOutput, runLimit: runLimit(run, opts.runLimit), plain: opts.plain };
   if (opts.asMe && /^g?make$/.test(basename(run[0]))) request.plan = await makePlan(run, opts.cwd);
   if (opts.check) {
     console.log(JSON.stringify({ status: "ok", command: display(run), notes, plan: request.plan, runLimit: request.runLimit }));

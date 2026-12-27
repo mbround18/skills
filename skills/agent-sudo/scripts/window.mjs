@@ -11,12 +11,15 @@ import { createInterface } from "node:readline";
 import { stripVTControlCharacters } from "node:util";
 import { pathToFileURL } from "node:url";
 
-import { display, visible } from "./policy.mjs";
+import { display, targetHost, visible } from "./policy.mjs";
 
 export const MAX_PLAN = 40;
 const MAX_OUTPUT = 20_000;
 const CLOSE_AFTER_MS = 30_000;
 const KILL_AFTER_MS = 3_000;
+const DRAIN_MS = 1_000;
+// From the 256-colour set: apart from each other, readable on dark and light.
+const HOST_COLORS = [31, 35, 37, 64, 70, 97, 99, 130, 133, 136, 162, 166, 168, 172, 29, 63, 107, 141, 173, 204, 74, 103, 143];
 
 /** Whoever creates the claim first decides: the window to run it, or the agent's side to call it off. */
 export function claim(dir, who) {
@@ -90,14 +93,34 @@ function question(prompt, gone = () => false) {
   });
 }
 
+/**
+ * Puts "12:34:56 host: " in front of every line. Text passes through as it
+ * arrives, so a prompt without a newline still shows at once.
+ */
+export function linePrefixer(host, { color = true, now = () => new Date() } = {}) {
+  const hash = [...host].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0);
+  const paint = (code, end, text) => (color ? `\x1b[${code}m${text}\x1b[${end}m` : text);
+  const prefix = () => `${paint(2, 22, now().toTimeString().slice(0, 8))} ${paint(`38;5;${HOST_COLORS[hash % HOST_COLORS.length]}`, 39, `${host}:`)} `;
+  let lineStart = true;
+  return (chunk) =>
+    chunk.replace(/[\r\n]|[^\r\n]+/g, (text) => {
+      const start = lineStart;
+      lineStart = text === "\r" || text === "\n";
+      return start && !lineStart ? prefix() + text : text;
+    });
+}
+
 function run(req) {
   return new Promise((resolve) => {
     const [cmd, ...args] = req.argv;
     // sudo prompts on /dev/tty, so piping the output never touches the password.
-    const child = spawn(cmd, args, { cwd: req.cwd, stdio: req.shareOutput ? ["inherit", "pipe", "pipe"] : "inherit" });
+    // Ansible drops its colours when its output is piped, unless told not to.
+    const env = req.plain || process.env.NO_COLOR ? process.env : { ANSIBLE_FORCE_COLOR: "true", ...process.env };
+    const prefix = req.plain ? (s) => s : linePrefixer(visible(targetHost(req.argv) ?? hostname()), { color: !process.env.NO_COLOR });
+    const child = spawn(cmd, args, { cwd: req.cwd, stdio: req.shareOutput || !req.plain ? ["inherit", "pipe", "pipe"] : "inherit", env });
     let output = "";
     const keep = (to) => (chunk) => {
-      to.write(chunk);
+      to.write(prefix(chunk));
       output = (output + chunk).slice(-MAX_OUTPUT * 2);
     };
     child.stdout?.setEncoding("utf8").on("data", keep(process.stdout));
@@ -113,12 +136,16 @@ function run(req) {
       }, req.runLimit * 1000);
     }
     child.on("error", (e) => resolve({ status: "error", error: `couldn't start it: ${e.message}` }));
-    child.on("close", (exitCode, signal) => {
+    // "close" waits for the pipes, which something left in the background
+    // (ssh's ControlPersist) can hold open long after the command is done.
+    child.on("exit", (...ended) => setTimeout(done, DRAIN_MS, ...ended));
+    child.on("close", (...ended) => done(...ended));
+    const done = (exitCode, signal) => {
       clearTimeout(limit);
       const result = { status: "ran", exitCode, signal };
       if (req.shareOutput) result.output = stripVTControlCharacters(output).slice(-MAX_OUTPUT);
       resolve(result);
-    });
+    };
   });
 }
 

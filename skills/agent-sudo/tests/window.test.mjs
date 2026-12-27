@@ -8,11 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 import { ask, exitCode, makePlan, parseCli } from "../scripts/agent-sudo.mjs";
-import { check } from "../scripts/policy.mjs";
+import { check, targetHost } from "../scripts/policy.mjs";
 import { plan } from "../scripts/terminal.mjs";
-import { MAX_PLAN, claim, render } from "../scripts/window.mjs";
+import { MAX_PLAN, claim, linePrefixer, render } from "../scripts/window.mjs";
 
 const CLI = fileURLToPath(new URL("../scripts/agent-sudo.mjs", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "agent-sudo-window-"));
@@ -109,6 +110,32 @@ describe("the window", () => {
     assert.deepEqual(await go(request(["/bin/true"], { runLimit: 30 }), person("yes\r")), { status: "ran", exitCode: 0, signal: null });
   });
 
+  it("puts the time and machine before each line, but not in the agent's copy", async () => {
+    const seen = {};
+    const r = await go(request(["/usr/bin/printf", "one\\ntwo\\n"], { shareOutput: true }), person("yes\r", seen));
+    assert.equal(r.output, "one\ntwo\n");
+    const text = stripVTControlCharacters(seen.text);
+    assert.match(text, /^\d\d:\d\d:\d\d \S+: one\r?$/m);
+    assert.match(text, /^\d\d:\d\d:\d\d \S+: two\r?$/m);
+  });
+
+  it("leaves the output and the terminal alone with plain", async () => {
+    const seen = {};
+    await go(request(["/usr/bin/tty", "-s"], { plain: true }), person("yes\r", seen));
+    const r = await go(request(["/usr/bin/test", "-t", "1"], { plain: true }), person("yes\r"));
+    assert.equal(r.exitCode, 0, "stdout is still the terminal");
+    assert.doesNotMatch(stripVTControlCharacters(seen.text), /\d\d:\d\d:\d\d/);
+  });
+
+  it("doesn't wait for something left running in the background", async () => {
+    const script = join(tmp, "leaves-one.sh");
+    writeFileSync(script, "echo hi\nsleep 15 &\n");
+    const started = Date.now();
+    const r = await go(request(["/bin/sh", script], { shareOutput: true }), person("yes\r"));
+    assert.deepEqual(r, { status: "ran", exitCode: 0, signal: null, output: "hi\n" });
+    assert.ok(Date.now() - started < 10_000);
+  });
+
   it("can't be approved after the agent stops waiting", async () => {
     const seen = {};
     const file = join(tmp, "late");
@@ -155,6 +182,34 @@ describe("what it shows", () => {
     assert.match(text, /and 5 more lines/);
   });
   it("warns about lookalike letters", () => assert.match(render(request(["/bin/ls", "/еtc"]), who), /non-English letters/));
+});
+
+describe("line prefixes", () => {
+  const at = { color: false, now: () => new Date(2026, 0, 2, 3, 4, 5) };
+  const all = (...chunks) => chunks.map(linePrefixer("web1", at)).join("");
+  const p = "03:04:05 web1: ";
+  it("go before every line once, however it arrives", () => {
+    assert.equal(all("a\nb\r\n"), `${p}a\n${p}b\r\n`);
+    assert.equal(all("a", "b\r", "\nc"), `${p}ab\r\n${p}c`);
+    assert.equal(all("a\n\nb"), `${p}a\n\n${p}b`);
+  });
+  it("show a prompt at once, and stay on a progress line that redraws itself", () => {
+    assert.equal(all("[sudo] password: "), `${p}[sudo] password: `);
+    assert.equal(all("10%\r20%\n"), `${p}10%\r${p}20%\n`);
+  });
+  it("have a steady colour", () => {
+    assert.match(linePrefixer("web1", { ...at, color: true })("a"), /^\x1b\[2m03:04:05\x1b\[22m \x1b\[38;5;\d+mweb1:\x1b\[39m a$/);
+  });
+  for (const [command, host] of [
+    ["ssh -t -o ConnectTimeout=5 web1 sudo reboot", "web1"],
+    ["ssh -p 22 -tt me@web1", "web1"],
+    ["ansible web1 -m ping", "web1"],
+    ["ansible-playbook -i hosts.yml -l web1 site.yml", "web1"],
+    ["ansible-playbook --limit=web1 site.yml", "web1"],
+    ["ansible-playbook site.yml", undefined],
+    ["make up TARGET=web1", "web1"],
+    ["/usr/bin/sudo -k -- /bin/ls -l web1", undefined],
+  ]) it(`take ${host ?? "no machine"} from: ${command}`, () => assert.equal(targetHost(command.split(" ")), host));
 });
 
 describe("make plans", () => {

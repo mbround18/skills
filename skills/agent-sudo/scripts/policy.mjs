@@ -29,6 +29,23 @@ const RESTART = /(^|[\s./_])(reboot|soft-reboot|kexec|shutdown)(\s|$)/;
 /** Seconds the command may run once approved, or undefined for no limit. */
 export const runLimit = (argv, asked) => asked ?? (RESTART.test(argv.join(" ")) ? RESTART_LIMIT : undefined);
 
+// ssh options that take a value, so "-p 22 web1" isn't read as the host "22".
+const SSH_VALUE = /^-[^BbcDEeFIiJLlmOopQRSWw]*[BbcDEeFIiJLlmOopQRSWw]$/;
+
+/** The machine a command works on, as far as its arguments say, or undefined for this one. */
+export function targetHost([program, ...args]) {
+  const name = basename(program);
+  if (name === "ssh") {
+    const i = args.findIndex((a, n) => !a.startsWith("-") && !(n > 0 && SSH_VALUE.test(args[n - 1])));
+    return args[i]?.replace(/^ssh:\/\//, "").replace(/^.*@/, "") || undefined;
+  }
+  if (/^g?make$/.test(name)) return args.find((a) => a.startsWith("TARGET="))?.slice(7) || undefined;
+  if (!name.startsWith("ansible")) return undefined;
+  const limit = args.findIndex((a) => /^(-l|--limit)$/.test(a));
+  if (limit >= 0) return args[limit + 1];
+  return args.find((a) => a.startsWith("--limit="))?.slice(8) ?? (name === "ansible" && !args[0]?.startsWith("-") ? args[0] : undefined);
+}
+
 export class Refused extends Error {
   name = "Refused";
 }
