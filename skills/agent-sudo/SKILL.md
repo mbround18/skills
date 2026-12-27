@@ -27,6 +27,17 @@ Paths are relative to this skill's directory.
 
    Run it in the background: the wait plus the command can outlast a shell timeout. If it must be in the foreground, make the shell timeout longer than `--timeout`.
 
+   **Going to another machine?** Test the connection before asking, with the
+   same tool and the same options, minus the ones for sudo. It needs no sudo
+   password, so a broken connection never costs the person a window:
+
+   ```sh
+   ansible web1 -i inventory/hosts.yml -m ping    # then ask for: ... --become --ask-become-pass
+   ```
+
+   If it fails, sort that out first. On "Host key verification failed", see the
+   rule below.
+
 4. **Read the JSON line.**
 
    | Exit | `status` | Meaning |
@@ -54,6 +65,12 @@ Paths are relative to this skill's directory.
 - **`declined` and `timeout` mean no.** Don't ask again unless the person says to.
 - **Never handle the password.** Don't ask for it in chat, pipe it in, set up `NOPASSWD` or `SUDO_ASKPASS`, or type into the window by any means.
 - **Never approve it yourself.** The yes must come from the person at the window.
+- **Never get past a host key check.** Don't turn it off (`StrictHostKeyChecking`,
+  `ANSIBLE_HOST_KEY_CHECKING`) or accept a key yourself, `ssh-keyscan` into
+  `known_hosts` included: that check stops the person typing their password into
+  the wrong machine. First see whether the tool uses an address while SSH trusts
+  the name, or the reverse, and connect the way that's trusted. If neither is,
+  show the person the key's fingerprint and let them decide.
 - The reason must be honest and specific: "restart nginx to load the new config", not "needed for the task".
 - Use `--share-output` only when you need the output, and never for a command that prints secrets.
 
