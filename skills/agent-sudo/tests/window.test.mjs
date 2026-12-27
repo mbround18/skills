@@ -92,6 +92,23 @@ describe("the window", () => {
     assert.equal(exitCode(r), 5);
   });
 
+  it("gives up on a command that outlasts its limit, stops it and tells the agent", async () => {
+    const seen = {};
+    const time = `987.${process.pid}`; // ours alone, so pgrep can't find another run's
+    const r = await go(request(["/bin/sleep", time], { runLimit: 1 }), person("yes\r", seen));
+    assert.equal(r.status, "interrupted");
+    assert.match(r.error, /gave up after 1 seconds/);
+    assert.equal(exitCode(r), 5);
+    await seen.closed;
+    assert.match(seen.text, /Time limit: +gives up 1 seconds/);
+    assert.match(seen.text, /closes itself/);
+    assert.equal(spawnSync("pgrep", ["-f", `^/bin/sleep ${time}`]).status, 1, "nothing is left running");
+  });
+
+  it("leaves a command that finishes within its limit alone", async () => {
+    assert.deepEqual(await go(request(["/bin/true"], { runLimit: 30 }), person("yes\r")), { status: "ran", exitCode: 0, signal: null });
+  });
+
   it("can't be approved after the agent stops waiting", async () => {
     const seen = {};
     const file = join(tmp, "late");

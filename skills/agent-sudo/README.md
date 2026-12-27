@@ -51,6 +51,11 @@ For a tool that works on another machine, such as Ansible, the agent is told to
 test the connection first, so you're only asked once it can get there. It never
 accepts an unknown host key for you.
 
+A command that restarts a machine is given 5 minutes, since it would otherwise
+wait forever for one that doesn't come back. The window shows the limit, tells
+the agent when it's reached, and closes itself. `--run-limit SECONDS` sets
+another limit or adds one to any command.
+
 For `make`, the window also lists what it would run. That list comes from
 `make -n`, which can itself run small parts of a Makefile (`$(shell ...)` and
 lines starting with `+`) before you approve. They run as you, without root.

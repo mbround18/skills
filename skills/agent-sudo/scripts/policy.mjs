@@ -22,6 +22,13 @@ const EDITOR = /^(vi|vim|nvim|view|nano|emacs|ed|less|more|most|visudo|vipw)$/;
 const RUNNER = /^(g?make|just|task|npm|pnpm|yarn|npx|cargo|ansible.*|uvx?)$/;
 const OPERATOR = /^(&&?|\|\|?|;|\d?>>?(&\d)?|<<?<?)$/;
 
+// A command that restarts a machine can wait forever for one that never comes back.
+export const RESTART_LIMIT = 300;
+const RESTART = /(^|[\s./_])(reboot|soft-reboot|kexec|shutdown)(\s|$)/;
+
+/** Seconds the command may run once approved, or undefined for no limit. */
+export const runLimit = (argv, asked) => asked ?? (RESTART.test(argv.join(" ")) ? RESTART_LIMIT : undefined);
+
 export class Refused extends Error {
   name = "Refused";
 }

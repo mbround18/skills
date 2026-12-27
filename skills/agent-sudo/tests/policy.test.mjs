@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { Refused, check, display, editableByMe, visible } from "../scripts/policy.mjs";
+import { RESTART_LIMIT, Refused, check, display, editableByMe, runLimit, visible } from "../scripts/policy.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-sudo-policy-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -102,5 +102,18 @@ describe("text", () => {
     assert.equal(editableByMe(tmp), true);
     assert.equal(editableByMe(join(tmp, "missing")), true);
     assert.equal(editableByMe("/etc/passwd"), false);
+  });
+});
+
+describe("the run limit", () => {
+  for (const c of ["systemctl reboot", "/usr/sbin/shutdown -r now", "ssh web1 sudo reboot", "uv run ansible web1 -K -b -m ansible.builtin.reboot"]) {
+    it(`is on for "${c}"`, () => assert.equal(runLimit(c.split(" ")), RESTART_LIMIT));
+  }
+  for (const c of ["make upgrade TARGET=web1", "ls /run/reboot-required", "systemctl restart nginx"]) {
+    it(`is off for "${c}"`, () => assert.equal(runLimit(c.split(" ")), undefined));
+  }
+  it("is what was asked for, when given", () => {
+    assert.equal(runLimit(["reboot"], 900), 900);
+    assert.equal(runLimit(["ls"], 5), 5);
   });
 });
