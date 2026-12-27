@@ -12,6 +12,7 @@
   "scripts": {
     "agent-confirm": "node skills/agent-confirm/scripts/agent-confirm.mjs",
     "agent-secrets": "node skills/agent-secrets/scripts/agent-secrets.mjs",
+    "agent-sudo": "node skills/agent-sudo/scripts/agent-sudo.mjs",
     "skill:install": "node scripts/install.mjs",
     "install:all": "node scripts/install.mjs --all",
     "launch": "node skills/launch-project/scripts/launch.mjs",
