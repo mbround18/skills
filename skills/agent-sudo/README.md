@@ -56,6 +56,13 @@ wait forever for one that doesn't come back. The window shows the limit, tells
 the agent when it's reached, and closes itself. `--run-limit SECONDS` sets
 another limit or adds one to any command.
 
+Each line of output starts with the time and the machine it's about
+(`12:34:56 web1: Unpacking openssl ...`), with a colour per machine. The name
+comes from the command (`ssh web1`, `ansible web1`, `make TARGET=web1`), or is
+this machine's. `NO_COLOR` turns the colours off. A local `sudo` or Ansible
+password prompt goes straight to the terminal, so it has no prefix. `--plain`
+leaves the output alone, for a command that draws on the screen.
+
 For `make`, the window also lists what it would run. That list comes from
 `make -n`, which can itself run small parts of a Makefile (`$(shell ...)` and
 lines starting with `+`) before you approve. They run as you, without root.

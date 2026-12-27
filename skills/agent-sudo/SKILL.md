@@ -62,6 +62,7 @@ Paths are relative to this skill's directory.
 | `--share-output` | also return the output, as `output`; the window tells the person |
 | `--timeout SECONDS` | how long to wait for the yes, default 570 |
 | `--run-limit SECONDS` | give up on the command this long after the yes. Default 300 when the command itself names a restart (`reboot`, `shutdown`), otherwise none |
+| `--plain` | leave out the time and machine shown before each output line. Use it for a command that draws on the screen, such as a progress display or menu |
 | `--check` | test whether a request would be accepted, without opening a window |
 
 ## Rules
