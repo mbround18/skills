@@ -35,7 +35,12 @@ Paths are relative to this skill's directory.
    ansible web1 -i inventory/hosts.yml -m ping    # then ask for: ... --become --ask-become-pass
    ```
 
-   If it fails, sort that out first. On "Host key verification failed", see the
+   **Restarting a machine?** The command waits for it to come back, which it may
+   never do, so the window gives up after 5 minutes. A restart hidden inside a
+   `make` target or playbook isn't recognised: pass `--run-limit 300` yourself.
+   Don't set a limit on an upgrade, which must not be cut off halfway.
+
+   If the connection test fails, sort that out first. On "Host key verification failed", see the
    rule below.
 
 4. **Read the JSON line.**
@@ -45,7 +50,7 @@ Paths are relative to this skill's directory.
    | 0 | `ran` | it ran and succeeded |
    | 4 | `ran` | it ran and failed; see `exitCode` |
    | 3 | `declined`, `timeout` | not approved; nothing ran |
-   | 5 | `interrupted` | it started, but the outcome is unknown: check the state before anything else |
+   | 5 | `interrupted` | it started, but the outcome is unknown (the window was closed, or the run limit was reached, which `error` says): check the state before anything else |
    | 2 | `refused` | not a simple command; `error` says why |
    | 1 | `error` | the window couldn't open; give the person the `command` to run themselves |
 
@@ -56,6 +61,7 @@ Paths are relative to this skill's directory.
 | `--cwd DIR` | folder to run in |
 | `--share-output` | also return the output, as `output`; the window tells the person |
 | `--timeout SECONDS` | how long to wait for the yes, default 570 |
+| `--run-limit SECONDS` | give up on the command this long after the yes. Default 300 when the command itself names a restart (`reboot`, `shutdown`), otherwise none |
 | `--check` | test whether a request would be accepted, without opening a window |
 
 ## Rules

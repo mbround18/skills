@@ -15,6 +15,8 @@ import { display, visible } from "./policy.mjs";
 
 export const MAX_PLAN = 40;
 const MAX_OUTPUT = 20_000;
+const CLOSE_AFTER_MS = 30_000;
+const KILL_AFTER_MS = 3_000;
 
 /** Whoever creates the claim first decides: the window to run it, or the agent's side to call it off. */
 export function claim(dir, who) {
@@ -49,6 +51,7 @@ export function render(req, { host = hostname(), user = userInfo().username } = 
     `  Folder:      ${visible(req.cwd)}`,
     `  Output:      ${req.shareOutput ? "SHARED with the agent" : "stays in this window; the agent only gets the exit code"}`,
   ];
+  if (req.runLimit) lines.push(`  Time limit:  gives up ${req.runLimit} seconds after your yes`);
   for (const n of req.notes ?? []) lines.push(`  Careful:     ${visible(n)}`);
   if (req.plan) {
     lines.push("", "  make says it will run:", "");
@@ -99,8 +102,19 @@ function run(req) {
     };
     child.stdout?.setEncoding("utf8").on("data", keep(process.stdout));
     child.stderr?.setEncoding("utf8").on("data", keep(process.stderr));
+    let limit;
+    if (req.runLimit) {
+      limit = setTimeout(() => {
+        // Best effort: a root command can't be signalled from here, but it is
+        // hung up on when this window closes.
+        child.kill("SIGTERM");
+        setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_MS).unref();
+        resolve({ status: "interrupted", error: `gave up after ${req.runLimit} seconds; the command had not finished` });
+      }, req.runLimit * 1000);
+    }
     child.on("error", (e) => resolve({ status: "error", error: `couldn't start it: ${e.message}` }));
     child.on("close", (exitCode, signal) => {
+      clearTimeout(limit);
       const result = { status: "ran", exitCode, signal };
       if (req.shareOutput) result.output = stripVTControlCharacters(output).slice(-MAX_OUTPUT);
       resolve(result);
@@ -119,6 +133,7 @@ async function main(dir) {
   writeFileSync(join(dir, "window.pid"), String(process.pid), { mode: 0o600 });
 
   let running = false;
+  let closeAt = Infinity;
   const finish = (result) => writeResult(dir, result);
   for (const s of ["SIGHUP", "SIGTERM"]) {
     process.on(s, () => {
@@ -146,9 +161,10 @@ async function main(dir) {
     if (req.asMe) spawnSync("sudo", ["-k"], { stdio: "ignore" }); // forget a password the command had sudo remember
     running = false;
     finish(result);
+    if (result.status === "interrupted") closeAt = Date.now() + CLOSE_AFTER_MS;
     console.log(`\n  ${result.error ?? (result.signal ? `Stopped by ${result.signal}.` : `Finished with exit code ${result.exitCode}.`)}`);
   }
-  await question("  Press Enter to close this window. ");
+  await question(`  Press Enter to close this window${closeAt < Infinity ? ", or it closes itself in 30 seconds" : ""}. `, () => Date.now() > closeAt);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

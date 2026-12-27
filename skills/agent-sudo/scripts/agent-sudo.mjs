@@ -12,7 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { Refused, check, display } from "./policy.mjs";
+import { Refused, check, display, runLimit } from "./policy.mjs";
 import { openWindow } from "./terminal.mjs";
 import { claim } from "./window.mjs";
 
@@ -30,8 +30,11 @@ Usage: agent-sudo --reason TEXT [options] -- PROGRAM [ARG ...]
                      window also lists the commands it would run
   --cwd DIR          folder to run in (default: the current one)
   --share-output     also return the output; the window says so
-  --timeout SECONDS  how long to wait for the yes (default 570). Once
-                     approved, the command may take as long as it needs
+  --timeout SECONDS  how long to wait for the yes (default 570)
+  --run-limit SECONDS
+                     once approved, give up on the command after this long.
+                     Default: 300 for one that restarts a machine, which may
+                     never come back; no limit for anything else
   --check            only check the request; opens no window, runs nothing
 
 stdout: one JSON line, {"status":"ran","exitCode":0,"signal":null}.
@@ -51,6 +54,7 @@ export function parseCli(argv) {
         cwd: { type: "string", default: "." },
         "share-output": { type: "boolean", default: false },
         timeout: { type: "string", default: "570" },
+        "run-limit": { type: "string" },
         check: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -61,9 +65,11 @@ export function parseCli(argv) {
   if (v.help) return { help: true };
   const timeout = Number(v.timeout);
   if (!(timeout > 0 && timeout <= 86400)) throw new Refused("--timeout is seconds, above 0 and at most 86400");
+  const limit = v["run-limit"] === undefined ? undefined : Number(v["run-limit"]);
+  if (limit !== undefined && !(limit > 0 && limit <= 86400)) throw new Refused("--run-limit is seconds, above 0 and at most 86400");
   const cwd = resolve(v.cwd);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Refused(`no such folder: ${cwd}`);
-  return { command, reason: v.reason, asMe: v["as-me"], cwd, shareOutput: v["share-output"], timeoutMs: timeout * 1000, check: v.check };
+  return { command, reason: v.reason, asMe: v["as-me"], cwd, shareOutput: v["share-output"], timeoutMs: timeout * 1000, runLimit: limit, check: v.check };
 }
 
 /** What `make` would run. Detached, so nothing it starts can prompt on a terminal. */
@@ -148,10 +154,10 @@ async function main(argv) {
   if (process.platform !== "linux") throw new Error("agent-sudo only supports Linux");
   if (process.getuid() === 0) throw new Error("this is already running as root, so there's nobody to ask");
   const { argv: run, notes } = check(opts);
-  const request = { argv: run, notes, reason: opts.reason.trim(), cwd: opts.cwd, asMe: opts.asMe, shareOutput: opts.shareOutput };
+  const request = { argv: run, notes, reason: opts.reason.trim(), cwd: opts.cwd, asMe: opts.asMe, shareOutput: opts.shareOutput, runLimit: runLimit(run, opts.runLimit) };
   if (opts.asMe && /^g?make$/.test(basename(run[0]))) request.plan = await makePlan(run, opts.cwd);
   if (opts.check) {
-    console.log(JSON.stringify({ status: "ok", command: display(run), notes, plan: request.plan }));
+    console.log(JSON.stringify({ status: "ok", command: display(run), notes, plan: request.plan, runLimit: request.runLimit }));
     return EXIT.OK;
   }
 
