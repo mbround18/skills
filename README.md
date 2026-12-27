@@ -52,6 +52,18 @@ written sops-encrypted from the repo's `.sops.yaml`, so they can be committed.
 node skills/agent-secrets/scripts/agent-secrets.mjs request --env .env --key "API_TOKEN:where to find it"
 ```
 
+### [agent-sudo](skills/agent-sudo)
+
+Lets an agent ask for one command that needs your password. A terminal window
+shows the exact command, folder and reason; you type `y`, then your password,
+right there. The agent never sees the password and gets back the exit code.
+Shells, pipes, inline code and programs your own account can edit are refused.
+
+```sh
+node skills/agent-sudo/scripts/agent-sudo.mjs --reason "nginx has a new config" -- systemctl reload nginx
+node skills/agent-sudo/scripts/agent-sudo.mjs --reason "upgrade the builder" --as-me -- make builder   # asks for a password itself
+```
+
 ### [land-prs](skills/land-prs)
 
 Lands a GitHub repo's open pull requests and cleans up after them. It merges

@@ -189,6 +189,8 @@ importers:
 
   skills/agent-secrets: {}
 
+  skills/agent-sudo: {}
+
   skills/land-prs: {}
 
   skills/launch-project: {}
