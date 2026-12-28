@@ -199,6 +199,8 @@ importers:
 
   skills/new-project: {}
 
+  skills/orchestrator: {}
+
   skills/pdf-parse: {}
 
   skills/pwa: {}

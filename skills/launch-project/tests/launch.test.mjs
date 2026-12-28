@@ -75,13 +75,15 @@ describe("claudeCommand", () => {
   });
 
   it("passes the brief as the first prompt, after the session name", () => {
-    assert.deepEqual(claudeCommand({ sessionName: "x", prompt: "do it" }), ["claude", "--remote-control=x", "do it"]);
+    assert.deepEqual(claudeCommand({ sessionName: "x", prompt: "do it" }), ["claude", "--remote-control=x", "--name", "x", "do it"]);
   });
 
   it("passes a permission mode before the brief", () => {
     assert.deepEqual(claudeCommand({ sessionName: "x", permissionMode: "bypassPermissions", prompt: "do it" }), [
       "claude",
       "--remote-control=x",
+      "--name",
+      "x",
       "--permission-mode",
       "bypassPermissions",
       "do it",

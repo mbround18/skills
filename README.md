@@ -124,6 +124,18 @@ that defaults to `no`, a licence and docs.
 node skills/new-project/scripts/new.mjs <name> --layout <rust|rust-react|web> [--dir <parent>] [--dry-run]
 ```
 
+### [orchestrator](skills/orchestrator)
+
+One Claude session that runs the others. `/orchestrator` brings the running
+one to the front, makes this session the orchestrator if it's in
+`~/development`, or launches one there. It then opens a terminal session per
+project with a written brief, follows them, and reports back. Its hooks live
+in the skill, so `settings.json` stays as it is. Needs `launch-project`.
+
+```sh
+node skills/orchestrator/scripts/orchestrator.mjs status   # who holds the role, and every other local session
+```
+
 ### [pdf-parse](skills/pdf-parse)
 
 Turns any text PDF into clean Markdown with real heading levels and page

@@ -132,7 +132,8 @@ confirming, then prints the Remote Control link once it's up.
 
 1. Run the script with a plain `Bash` call, not the `Agent` tool: this is
    an OS-level launch, not a subagent.
-2. Don't poll, message, or watch the launched session afterwards. Launch
+2. Don't poll, message, or watch the launched session afterwards, unless this
+   session holds the `orchestrator` skill's role, whose rules then apply. Launch
    already waits for it to come up. Use `list` and `close` when the user asks
    about sessions, not to babysit one.
 3. Never run `trust` or `close --force` on your own judgment. Trusting a

@@ -170,6 +170,8 @@ export const PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "ma
  */
 export function claudeCommand({ sessionName, permissionMode, prompt } = {}) {
   const cmd = ["claude", sessionName ? `--remote-control=${sessionName}` : "--remote-control"];
+  // --remote-control names only the Remote Control side; --name is what other sessions message.
+  if (sessionName) cmd.push("--name", sessionName);
   if (permissionMode) {
     if (!PERMISSION_MODES.includes(permissionMode))
       throw new Error(`unknown permission mode ${permissionMode} (one of: ${PERMISSION_MODES.join(", ")})`);
@@ -472,7 +474,7 @@ export function acceptTrust(name) {
   return waitForStart(name, 30000);
 }
 
-function openWindow(dir, cmd) {
+export function openWindow(dir, cmd) {
   if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return undefined;
   let terminal;
   try {
