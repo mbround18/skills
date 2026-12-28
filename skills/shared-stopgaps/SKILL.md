@@ -1,6 +1,6 @@
 ---
 name: shared-stopgaps
-description: Both ends of "contribute back, don't fork" for a shared library repo (mbround18-shared, checked out at ~/development/mbround18-crates). Sending - when a project needs something a second project could reuse (a missing feature or bug in a shared mbr-* crate or @mbround18/* package, or a generic piece built locally), write a spec proposal into the shared repo's specs/inbox and mark the local stopgap TODO(shared). Receiving - summarise the inbox, and scan every project for TODO(shared) markers to see which proposals are still waiting, specced, landed or shipped, so stopgaps get swapped for the shared version once it releases. Use when the user says "propose this upstream", "contribute back", "this belongs in the shared crates", "check the inbox", "which stopgaps can go", "what's waiting on shared", or after a shared release.
+description: Both ends of "contribute back, don't fork" for a shared library repo (mbround18-shared, checked out at ~/development/mbround18-shared). Sending - when a project needs something a second project could reuse (a missing feature or bug in a shared mbr-* crate or @mbround18/* package, or a generic piece built locally), write a spec proposal into the shared repo's specs/inbox and mark the local stopgap TODO(shared). Receiving - summarise the inbox, and scan every project for TODO(shared) markers to see which proposals are still waiting, specced, landed or shipped, so stopgaps get swapped for the shared version once it releases. Use when the user says "propose this upstream", "contribute back", "this belongs in the shared crates", "check the inbox", "which stopgaps can go", "what's waiting on shared", or after a shared release.
 license: BSD-3-Clause
 compatibility: Node.js 26+ and git. Expects a shared repo with specs/inbox/, numbered specs/NNN-*/spec.md and a Keep a Changelog CHANGELOG.md.
 metadata:
@@ -10,7 +10,7 @@ metadata:
 # shared-stopgaps
 
 Shared code lives in one repo (`SHARED_REPO`, default
-`~/development/mbround18-crates`). A project that needs something reusable
+`~/development/mbround18-shared`). A project that needs something reusable
 proposes it there instead of forking or re-implementing, and keeps a
 **stopgap** in the meantime: a minimal local version marked
 `TODO(shared): <date>-<name>`. This skill writes the proposal, and later
