@@ -60,6 +60,10 @@ node scripts/launch.mjs worktrees [project] [--prune]
   without it the session starts in the user's default mode. Use
   `bypassPermissions` only when the user asks for it in this conversation:
   the session then runs every tool call without asking.
+- `--exact-name`: optional, for programs. Refuses a taken session name instead
+  of adding a number to it.
+- `--json`: optional, for programs; also on `list` and `close`. Prints one JSON
+  value; errors have a `code` such as `name_taken` or `no_session`.
 
 It waits up to 30 seconds for the session to come up, then prints one of:
 
