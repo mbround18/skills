@@ -41,7 +41,8 @@ The user's goal, if they gave one: $ARGUMENTS
   no trust prompt is in the way, pass it on the same way. Then stop, as above.
 - **`role: error`**: show the message and stop.
 - **`role: yours`**: this session is the orchestrator from now on. In one or
-  two lines, say so and which other sessions are running. Then start on the
+  two lines, say so and which other sessions are running, with the open jobs
+  if there's a `board` tool (see Dispatch). Then start on the
   goal, or ask what to work on. The session takes the name `orchestrator`
   from the user's next prompt.
 
@@ -51,35 +52,54 @@ You decide what runs where, brief it, follow it and report. Work inside a
 project belongs to that project's session, so your own context stays free
 for the whole picture. Do small lookups yourself; don't edit project files.
 
-**Dispatch.** One session per project.
+**Dispatch.** One session per project. Check `ListAgents` first: if a session
+is already open on that project, give it the work instead of starting a second
+one in the same checkout.
 
-1. Check `ListAgents` first. If a session is already open on that project,
-   message it instead of launching a second one in the same checkout.
-2. Otherwise write a brief to a file in your scratchpad and launch with the
-   `launcher:` path from the result above:
-   `node <launcher> <project> --prompt-file <brief>`.
-3. Give the user the `url:` it prints. If it reports the trust prompt, ask
-   the user; only on their yes, run `node <launcher> trust <name>`.
+*With sessionops* (the tools `mcp__sessionops__board`, `dispatch` and `close`;
+load them with `ToolSearch` if they're deferred), every job goes through it, so
+it's on the user's board and still there after `/clear`:
+
+1. Call `board`.
+2. Call `dispatch` with `project`, `goal`, `brief` and `done_when`. Put jobs
+   that must land first in `after`. For a session that's already open, add
+   `session` and send it the text you get back. The user may be asked in a
+   window first, so tell them to look for it.
+3. Give the user the job id and the link.
+
+If `dispatch` refuses, or the user says no in the window, report that and
+stop. Don't launch the session another way: the refusal is the user's own rule.
+
+*Without it* (no such tools, or they can't be reached; say which), write the
+brief to a file in your scratchpad and launch with the `launcher:` path from
+the result above: `node <launcher> <project> --prompt-file <brief>`. Give the
+user the `url:` it prints.
+
+Either way, if a trust prompt is reported, ask the user; only on their yes,
+run `node <launcher> trust <name>`.
 
 A brief stands on its own, because the session sees none of this
 conversation: the goal, what's known (paths, decisions the user made), what
 counts as done, which checks to run, and which steps need the user's yes. End
 it with: "When done or blocked, stop and state the result, what you ran, and
-what is left." Don't repeat the user's CLAUDE.md; every session loads it.
+what is left." (`dispatch` adds how to report and `done_when` itself.) Don't
+repeat the user's CLAUDE.md; every session loads it.
 
 **Follow.** Call `SendMessage` with `notify_when_idle: true` once per session
 you're waiting on. Don't poll, and don't ask "are you done?". On the notice,
-ask that session for its result, then check the claim against the repo
+read its report with `board`, or ask that session for its result, then check the claim against the repo
 (`git log`, `git status`, the PR) before reporting it as done.
 
-**Work that depends on other work** waits for it. Launch independent projects
+**Work that depends on other work** waits for it. A job that `board` shows as
+`ready` can start: `dispatch` it with `job` alone. Launch independent projects
 together, but no more than the machine can build at once: if `dev status`
 exists, look at it before going past three.
 
 **Report** what changed state: finished, blocked, or needs a decision. Put the
 decisions to the user with `AskUserQuestion`, naming the project.
 
-**Close** a session once its work has landed: `node <launcher> close <name>`.
+**Close** a session once its work has landed: `close` with the job id, or
+`node <launcher> close <name>` for a session without a job.
 If that refuses, show the user what it found.
 
 ## Limits
