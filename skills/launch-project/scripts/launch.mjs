@@ -140,6 +140,7 @@ export function parseArgs(argv) {
     else if (rest[i] === "--permission-mode") opts.permissionMode = rest[++i];
     else if (rest[i] === "--force") opts.force = true;
     else if (rest[i] === "--prune") opts.prune = true;
+    else if (rest[i] === "--deny") (opts.deny ??= []).push(rest[++i]);
     else if (rest[i] === "--exact-name") opts.exactName = true;
     else if (rest[i] === "--json") opts.json = true;
   }
@@ -170,7 +171,7 @@ export const PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "ma
  * The claude command line: Remote Control on, the permission mode if one was
  * asked for, and the brief (if any) as its first prompt.
  */
-export function claudeCommand({ sessionName, permissionMode, prompt } = {}) {
+export function claudeCommand({ sessionName, permissionMode, deny = [], prompt } = {}) {
   const cmd = ["claude", sessionName ? `--remote-control=${sessionName}` : "--remote-control"];
   // --remote-control names only the Remote Control side; --name is what other sessions message.
   if (sessionName) cmd.push("--name", sessionName);
@@ -179,6 +180,10 @@ export function claudeCommand({ sessionName, permissionMode, prompt } = {}) {
       throw new Error(`unknown permission mode ${permissionMode} (one of: ${PERMISSION_MODES.join(", ")})`);
     cmd.push("--permission-mode", permissionMode);
   }
+  for (const rule of deny) {
+    if (!/^[A-Za-z]/.test(rule ?? "")) throw new Error(`"${rule}" isn't a permission rule`);
+  }
+  if (deny.length) cmd.push("--disallowedTools", ...deny);
   // After `--`, so a brief that starts with a dash can't be read as an option.
   if (prompt?.trim()) cmd.push("--", prompt);
   return cmd;
@@ -526,7 +531,7 @@ function launch(projectArg, opts) {
 
   if (!which("tmux")) {
     if (opts.json || opts.exactName) throw coded("no_tmux", "tmux isn't installed, so the session couldn't be followed");
-    const claudeCmd = claudeCommand({ sessionName: opts.sessionName, permissionMode: opts.permissionMode, prompt });
+    const claudeCmd = claudeCommand({ sessionName: opts.sessionName, permissionMode: opts.permissionMode, deny: opts.deny, prompt });
     const bin = openWindow(dir, claudeCmd);
     if (!bin) throw new Error("no tmux and no terminal window available to launch in");
     console.log(`launched ${bin} · ${dir} · claude --remote-control${brief}`);
@@ -542,7 +547,7 @@ function launch(projectArg, opts) {
   const name = opts.exactName ? base : uniqueName(base, taken);
   if (opts.exactName && name !== opts.sessionName) throw coded("bad_name", `"${opts.sessionName}" can't be used as a session name as it is`);
   if (taken.includes(name)) throw coded("name_taken", `a tmux session named "${name}" exists already`);
-  const claudeCmd = claudeCommand({ sessionName: name, permissionMode: opts.permissionMode });
+  const claudeCmd = claudeCommand({ sessionName: name, permissionMode: opts.permissionMode, deny: opts.deny });
   // Through `dev` twice over: a tmux server this starts lands in dev.slice, and claude
   // runs there even when the server was already running outside it.
   const dev = devPrefix();
@@ -615,7 +620,7 @@ function printWorktrees(projectArg, prune) {
 }
 
 const USAGE = [
-  "usage: launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>] [--exact-name]",
+  "usage: launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>] [--deny <rule>]... [--exact-name]",
   "       launch.mjs list",
   "       launch.mjs close <name> [--force]",
   "       launch.mjs trust <name>",

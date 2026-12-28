@@ -60,6 +60,8 @@ node scripts/launch.mjs worktrees [project] [--prune]
   without it the session starts in the user's default mode. Use
   `bypassPermissions` only when the user asks for it in this conversation:
   the session then runs every tool call without asking.
+- `--deny <rule>`: optional, repeatable. A Claude Code permission rule the
+  session may not use, such as `Bash(git push:*)`.
 - `--exact-name`: optional, for programs. Refuses a taken session name instead
   of adding a number to it.
 - `--json`: optional, for programs; also on `list` and `close`. Prints one JSON

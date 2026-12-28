@@ -91,6 +91,10 @@ describe("claudeCommand", () => {
     ]);
   });
 
+  it("refuses a deny rule that could be read as an option", () => {
+    assert.throws(() => claudeCommand({ deny: ["--permission-mode"] }), /permission rule/);
+  });
+
   it("refuses a permission mode Claude Code doesn't have", () => {
     assert.throws(() => claudeCommand({ permissionMode: "yolo" }), /permission mode/);
   });
@@ -308,13 +312,13 @@ describe("launch, list and close through tmux", { skip: !which("tmux") && "tmux 
     );
     mkdirSync(join(home, "tmp"));
     env.TMPDIR = join(home, "tmp");
-    const out = run(project, "--session-name", "long", "--exact-name", "--permission-mode", "auto", "--prompt-file", file, "--json");
+    const out = run(project, "--session-name", "long", "--exact-name", "--permission-mode", "auto", "--deny", "Bash(git push:*)", "--deny", "Bash(gh pr merge:*)", "--prompt-file", file, "--json");
     delete env.TMPDIR;
     writeFileSync(join(bin, "claude"), standIn);
     assert.equal(out.status, 0, out.stderr);
     assert.deepEqual(JSON.parse(out.stdout), { name: "long", dir: project, state: "running", url: "https://claude.ai/code/session_01Fake", window: false });
     const argv = readFileSync(join(home, "argv"), "utf8").split("\0").slice(0, -1);
-    assert.deepEqual(argv, ["--remote-control=long", "--name", "long", "--permission-mode", "auto", "--", brief]);
+    assert.deepEqual(argv, ["--remote-control=long", "--name", "long", "--permission-mode", "auto", "--disallowedTools", "Bash(git push:*)", "Bash(gh pr merge:*)", "--", brief]);
     assert.equal(readFileSync(join(home, "left"), "utf8"), "");
     assert.equal(existsSync(join(home, "ran")), false);
   });
