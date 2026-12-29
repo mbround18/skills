@@ -62,6 +62,9 @@ node scripts/launch.mjs worktrees [project] [--prune]
   the session then runs every tool call without asking.
 - `--deny <rule>`: optional, repeatable. A Claude Code permission rule the
   session may not use, such as `Bash(git push:*)`.
+- `--settings <file>`: optional. The whole path of a Claude Code settings
+  file for this session only, on top of the user's own. sessionops uses it for
+  its hooks.
 - `--exact-name`: optional, for programs. Refuses a taken session name instead
   of adding a number to it.
 - `--json`: optional, for programs; also on `list` and `close`. Prints one JSON

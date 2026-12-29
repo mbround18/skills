@@ -91,6 +91,12 @@ describe("claudeCommand", () => {
     ]);
   });
 
+  it("passes a settings file on, before the deny rules, which take everything after them", () => {
+    const cmd = claudeCommand({ settings: "/run/s.json", deny: ["Bash(x)"], prompt: "go" });
+    assert.deepEqual(cmd.slice(2), ["--settings", "/run/s.json", "--disallowedTools", "Bash(x)", "--", "go"]);
+    for (const settings of ["s.json", "--deny", '{"hooks":{}}']) assert.throws(() => claudeCommand({ settings }), /whole path/);
+  });
+
   it("refuses a deny rule that could be read as an option", () => {
     assert.throws(() => claudeCommand({ deny: ["--permission-mode"] }), /permission rule/);
   });
