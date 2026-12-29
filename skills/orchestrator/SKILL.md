@@ -98,9 +98,22 @@ exists, look at it before going past three.
 **Report** what changed state: finished, blocked, or needs a decision. Put the
 decisions to the user with `AskUserQuestion`, naming the project.
 
-**Close** a session once its work has landed: `close` with the job id, or
-`node <launcher> close <name>` for a session without a job.
-If that refuses, show the user what it found.
+**Close** each session you launched as soon as its job is complete, without
+asking first. Complete means all of this:
+
+- you checked the result against the repo, and nothing is left to do or decide
+- its work has landed: merged, or on the default branch and pushed. A job with
+  nothing to land, such as research, is complete once you have its report
+- the session is idle, and the user isn't talking to it themselves
+
+Use `close` with the job id, or `node <launcher> close <name>` for a session
+without a job. Both refuse when unsent text, uncommitted changes or unpushed
+commits would be left behind: then keep the session open and show the user what
+was found. Neither notices a session that's still working, so check that
+yourself. Name what you closed in your next report.
+
+A session the user opened isn't yours: suggest closing it, and wait for their
+yes.
 
 ## Limits
 
