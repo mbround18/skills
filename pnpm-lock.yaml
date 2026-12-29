@@ -191,6 +191,8 @@ importers:
 
   skills/agent-sudo: {}
 
+  skills/agent-vote: {}
+
   skills/land-prs: {}
 
   skills/launch-project: {}

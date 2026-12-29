@@ -64,6 +64,18 @@ node skills/agent-sudo/scripts/agent-sudo.mjs --reason "nginx has a new config" 
 node skills/agent-sudo/scripts/agent-sudo.mjs --reason "upgrade the builder" --as-me -- make builder   # asks for a password itself
 ```
 
+### [agent-vote](skills/agent-vote)
+
+Lets an agent show you images, videos or site mockups in a gallery in your
+own browser, and get your thumbs up or down and notes back as JSON.
+Candidates can sit beside a reference, and one overall question can close the
+page. Mockups run sandboxed at desktop and phone width. What you didn't vote on
+comes back as "not voted", and a timeout or closed page is never a yes.
+
+```sh
+node skills/agent-vote/scripts/agent-vote.mjs --title "Which drafts work?" --reference sheet.png --question "Good enough to go on?" a.png b.png
+```
+
 ### [land-prs](skills/land-prs)
 
 Lands a GitHub repo's open pull requests and cleans up after them. It merges
