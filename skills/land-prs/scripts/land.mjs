@@ -175,13 +175,17 @@ export function renovateRebase(run, cwd, number, { waitMs = 300000, pause = slee
   return { ok: true, rebased: false, why: "box ticked; the bot hasn't pushed yet. Check again later" };
 }
 
+/** How many commits of the default branch `landed` tries before it gives up and keeps the branch. */
+const MAX_TRIES = 20;
+
 /**
  * Whether a branch's work is already on `base`. Squash merges leave no ancestry,
  * so after the ancestor test it asks git to merge the branch in memory: if that
  * leaves `base` as it is, everything the branch did is there. Failing that, every
- * commit must have a patch-equivalent on `base`. File names are never compared,
- * because git quotes unusual ones and a name that matches nothing looks the same
- * as no difference.
+ * commit must have a patch-equivalent on `base`, or `base` must have held all of it
+ * at an earlier commit, before later work changed the same lines. File names only
+ * decide which commits to try: git quotes unusual ones, and a name that matches
+ * nothing looks the same as no difference.
  */
 export function landed(run, cwd, ref, base) {
   const git = (...args) => run("git", args, { cwd });
@@ -189,13 +193,28 @@ export function landed(run, cwd, ref, base) {
   const mb = git("merge-base", base, ref).stdout;
   if (!mb) return { landed: false, why: `shares no history with ${base}` };
   if (git("diff", "--quiet", mb, ref).status === 0) return { landed: true, how: "no changes of its own" };
-  const merged = git("merge-tree", "--write-tree", base, ref);
-  const tree = git("rev-parse", "--verify", `${base}^{tree}`).stdout;
-  if (merged.status === 0 && tree && merged.stdout === tree) return { landed: true, how: "content on the default branch" };
+  const holds = (commit) => {
+    const merged = git("merge-tree", "--write-tree", commit, ref);
+    const tree = git("rev-parse", "--verify", `${commit}^{tree}`).stdout;
+    return merged.status === 0 && tree !== "" && merged.stdout === tree;
+  };
+  if (holds(base)) return { landed: true, how: "content on the default branch" };
   // `git cherry` leaves merge commits out, and one can hold work of its own.
   const merges = git("rev-list", "--merges", "--count", `${base}..${ref}`).stdout;
   const cherry = git("cherry", base, ref).stdout.split("\n").filter(Boolean);
   if (merges === "0" && cherry.length && cherry.every((l) => l.startsWith("-"))) return { landed: true, how: "every commit picked" };
+  // The commit that landed a branch touched its files, so the closest matches are tried first.
+  const files = new Set(git("diff", "--name-only", "--no-renames", mb, ref).stdout.split("\n"));
+  const at = git("log", "--diff-merges=first-parent", "--no-renames", "--name-only", "--format=%x00%H", `${mb}..${base}`)
+    .stdout.split("\0")
+    .filter(Boolean)
+    .map((c) => c.split("\n").filter(Boolean))
+    .map(([commit, ...names]) => ({ commit, shared: names.filter((n) => files.has(n)).length }))
+    .filter((c) => c.shared)
+    .sort((x, y) => y.shared - x.shared)
+    .slice(0, MAX_TRIES)
+    .find((c) => holds(c.commit))?.commit;
+  if (at) return { landed: true, how: `landed in ${at.slice(0, 8)}` };
   const stat = git("diff", "--shortstat", mb, ref).stdout;
   return { landed: false, why: `differs from ${base}${stat ? `: ${stat}` : ""}` };
 }
