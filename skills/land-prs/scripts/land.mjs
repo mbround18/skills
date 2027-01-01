@@ -177,18 +177,26 @@ export function renovateRebase(run, cwd, number, { waitMs = 300000, pause = slee
 
 /**
  * Whether a branch's work is already on `base`. Squash merges leave no ancestry,
- * so after the ancestor test it compares content: the files the branch touched
- * must match `base`, or every commit must have a patch-equivalent there.
+ * so after the ancestor test it asks git to merge the branch in memory: if that
+ * leaves `base` as it is, everything the branch did is there. Failing that, every
+ * commit must have a patch-equivalent on `base`. File names are never compared,
+ * because git quotes unusual ones and a name that matches nothing looks the same
+ * as no difference.
  */
 export function landed(run, cwd, ref, base) {
-  if (run("git", ["merge-base", "--is-ancestor", ref, base], { cwd }).status === 0) return { landed: true, how: "merged" };
-  const mb = run("git", ["merge-base", base, ref], { cwd }).stdout;
-  const files = mb ? run("git", ["diff", "--name-only", mb, ref], { cwd }).stdout.split("\n").filter(Boolean) : [];
-  if (mb && !files.length) return { landed: true, how: "no changes of its own" };
-  if (files.length && run("git", ["diff", "--quiet", base, ref, "--", ...files], { cwd }).status === 0) return { landed: true, how: "content on the default branch" };
-  const cherry = run("git", ["cherry", base, ref], { cwd }).stdout.split("\n").filter(Boolean);
-  if (cherry.length && cherry.every((l) => l.startsWith("-"))) return { landed: true, how: "every commit picked" };
-  const stat = files.length ? run("git", ["diff", "--shortstat", base, ref, "--", ...files], { cwd }).stdout : "";
+  const git = (...args) => run("git", args, { cwd });
+  if (git("merge-base", "--is-ancestor", ref, base).status === 0) return { landed: true, how: "merged" };
+  const mb = git("merge-base", base, ref).stdout;
+  if (!mb) return { landed: false, why: `shares no history with ${base}` };
+  if (git("diff", "--quiet", mb, ref).status === 0) return { landed: true, how: "no changes of its own" };
+  const merged = git("merge-tree", "--write-tree", base, ref);
+  const tree = git("rev-parse", "--verify", `${base}^{tree}`).stdout;
+  if (merged.status === 0 && tree && merged.stdout === tree) return { landed: true, how: "content on the default branch" };
+  // `git cherry` leaves merge commits out, and one can hold work of its own.
+  const merges = git("rev-list", "--merges", "--count", `${base}..${ref}`).stdout;
+  const cherry = git("cherry", base, ref).stdout.split("\n").filter(Boolean);
+  if (merges === "0" && cherry.length && cherry.every((l) => l.startsWith("-"))) return { landed: true, how: "every commit picked" };
+  const stat = git("diff", "--shortstat", mb, ref).stdout;
   return { landed: false, why: `differs from ${base}${stat ? `: ${stat}` : ""}` };
 }
 
