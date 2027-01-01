@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
 
-import { classify, cleanUp, human, parseWorktreeList, scanRepo, unrebuildableIgnored } from "../scripts/worktrees.mjs";
+import { gitState } from "../scripts/launch.mjs";
+import { classify, cleanUp, human, parseWorktreeList, readDeclaration, scanRepo, uncommitted, unrebuildableIgnored } from "../scripts/worktrees.mjs";
 
 const gitEnv = {
   ...process.env,
@@ -140,6 +141,85 @@ describe("scanRepo and cleanUp on a real repo", () => {
     assert.equal(r.ok, false);
     assert.match(r.note, /git refused/);
     assert.equal(existsSync(wt("dirty")), true);
+  });
+});
+
+describe("generated files a project declares", () => {
+  let root, repo, wt;
+  const declare = (value) => {
+    writeFileSync(join(repo, ".cleanup.json"), typeof value === "string" ? value : JSON.stringify(value));
+    git(repo, "add", ".cleanup.json");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "declare");
+  };
+  const scan = () => scanRepo(repo, { cwds: [] }).find((w) => w.path === wt);
+  before(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "wt-gen-")));
+    repo = join(root, "repo");
+    wt = join(root, "wt");
+    mkdirSync(repo);
+    git(repo, "init", "-q", "-b", "main");
+    writeFileSync(join(repo, "stamp.json"), "1");
+    git(repo, "add", ".");
+    declare({ generated: ["config/manifest.json", "stamp.json", "link.json"] });
+    git(repo, "worktree", "add", "-q", "-b", "done", wt);
+    mkdirSync(join(wt, "config"));
+  });
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  it("sets them apart from unsaved work, by exact path, and names them", () => {
+    writeFileSync(join(wt, "config", "manifest.json"), "{}");
+    writeFileSync(join(wt, "stamp.json"), "2");
+    const w = scan();
+    assert.equal(w.action, "remove+branch");
+    assert.match(w.reason, /drops generated stamp\.json, config\/manifest\.json/);
+    assert.deepEqual(gitState(wt), { dirty: 0, unpushed: null, hasRemote: false, generated: ["stamp.json", "config/manifest.json"] });
+    writeFileSync(join(wt, "manifest.json"), "{}");
+    assert.match(scan().reason, /1 uncommitted change/, "the same name elsewhere is work");
+    rmSync(join(wt, "manifest.json"));
+  });
+
+  it("counts a staged change or a link as work, whatever is declared", () => {
+    git(wt, "add", "stamp.json");
+    assert.deepEqual(uncommitted(wt, ["stamp.json", "config/manifest.json"]).files, ["stamp.json"]);
+    git(wt, "reset", "-q");
+    symlinkSync("stamp.json", join(wt, "link.json"));
+    assert.equal(scan().action, "keep");
+    rmSync(join(wt, "link.json"));
+  });
+
+  it("reads the list from the default branch, so a worktree can't declare its own work", () => {
+    writeFileSync(join(wt, "work.txt"), "x");
+    writeFileSync(join(wt, ".cleanup.json"), JSON.stringify({ generated: ["work.txt", ".cleanup.json"] }));
+    assert.equal(scan().action, "keep");
+    git(wt, "checkout", "-q", "--", ".cleanup.json");
+    rmSync(join(wt, "work.txt"));
+  });
+
+  it("removes nothing when a generated file changed after the scan", () => {
+    const w = scan();
+    writeFileSync(join(wt, "config", "manifest.json"), "{ changed }");
+    assert.match(cleanUp(w).note, /generated file changed since/);
+    const again = scan();
+    writeFileSync(join(wt, "new.txt"), "x");
+    assert.match(cleanUp(again).note, /uncommitted since: new\.txt/);
+    assert.equal(existsSync(join(wt, "config", "manifest.json")), true);
+    rmSync(join(wt, "new.txt"));
+  });
+
+  it("then removes the worktree without force", () => {
+    assert.deepEqual(cleanUp(scan()), { ok: true, note: "removed; merged branch done deleted" });
+    assert.equal(existsSync(wt), false);
+  });
+
+  it("ignores a list with a pattern, a folder or a path outside, and says so", () => {
+    for (const p of ["config/*.json", "config/", "../x", "/etc/x", "a/../b"]) {
+      declare({ generated: ["stamp.json", p] });
+      const d = readDeclaration(repo);
+      assert.deepEqual(d.generated, [], p);
+      assert.match(d.error, /exact path of one file/);
+    }
+    declare("{ nope");
+    assert.match(readDeclaration(repo).error, /valid JSON/);
   });
 });
 

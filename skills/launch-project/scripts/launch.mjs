@@ -19,7 +19,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { STALE_DAYS, cleanUp, describe, diskBytes, findRepos, human, scanRepo } from "./worktrees.mjs";
+import { STALE_DAYS, cleanUp, describe, diskBytes, findRepos, human, readDeclaration, scanRepo, uncommitted } from "./worktrees.mjs";
 
 const DEFAULT_ROOTS = (
   process.env.LAUNCH_PROJECT_ROOTS ?? `${homedir()}/development`
@@ -324,7 +324,7 @@ export function listSessions() {
     for (const line of r.stdout.trim().split("\n").filter(Boolean)) {
       const [pid, name, dir, url] = line.split("\t");
       panes.set(Number(pid), name);
-      if (dir) sessions.push({ kind: "tmux", name, dir, pid: Number(pid), url: url || undefined });
+      if (dir) sessions.push({ kind: "tmux", name, dir, pid: Number(pid), url: url || undefined, launched: true });
     }
   }
   const tmuxPids = new Set(sessions.map((s) => s.pid));
@@ -353,24 +353,31 @@ export function listSessions() {
 export function describeSession(s) {
   const info = { ...s, age: elapsed(s.pid) };
   if (s.kind !== "tmux") return { ...info, state: "running in a plain window (screen not readable)" };
-  const now = parseScreen(screen(s.name));
+  const shown = screen(s.name);
+  const now = parseScreen(shown);
   return {
     ...info,
+    readable: shown.trim() !== "",
     state: now.trustPrompt ? "waiting on the trust prompt" : "running",
     unsent: now.unsent,
     url: parseScreen(screen(s.name, true)).url ?? s.url,
   };
 }
 
-/** Uncommitted changes and commits on no remote, or null outside a git repo. */
-export function gitState(dir) {
+/**
+ * Uncommitted changes and commits on no remote, or null outside a git repo. Files the
+ * project declares as generated are listed apart, not counted. `landed(dir)` may say that
+ * HEAD's work is on the default branch already, as after a squash merge.
+ */
+export function gitState(dir, { landed } = {}) {
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
-  const status = git("status", "--porcelain");
-  if (status.status !== 0) return null;
-  const dirty = status.stdout.split("\n").filter(Boolean).length;
+  const changes = uncommitted(dir, readDeclaration(dir).generated);
+  if (!changes) return null;
   const hasRemote = git("remote").stdout.trim() !== "";
-  const unpushed = hasRemote ? Number.parseInt(git("rev-list", "--count", "HEAD", "--not", "--remotes").stdout, 10) || 0 : null;
-  return { dirty, unpushed, hasRemote };
+  let unpushed = hasRemote ? Number.parseInt(git("rev-list", "--count", "HEAD", "--not", "--remotes").stdout, 10) || 0 : null;
+  if (unpushed && landed?.(dir)) unpushed = 0;
+  const generated = changes.generated.map((g) => g.path);
+  return { dirty: changes.files.length, unpushed, hasRemote, ...(generated.length ? { generated } : {}) };
 }
 
 /** Running compose containers whose project lives in `dir`. Empty when docker isn't there. */
@@ -397,6 +404,7 @@ export function closeReport({ unsent, git, containers }) {
   if (git?.dirty) blockers.push(`${git.dirty} uncommitted change${git.dirty === 1 ? "" : "s"}`);
   if (git?.unpushed) blockers.push(`${git.unpushed} commit${git.unpushed === 1 ? "" : "s"} not on any remote`);
   const leftovers = containers.length ? [`containers still running (not removed): ${containers.join(", ")}`] : [];
+  if (git?.generated?.length) leftovers.push(`generated files, not counted as unsaved work: ${git.generated.join(", ")}`);
   return { blockers, leftovers };
 }
 
@@ -422,15 +430,18 @@ function stop(s) {
   return false;
 }
 
-/** Closes a session; refuses (returns the report) when there are blockers and no `force`. */
-export function closeSession(key, { force = false, sessions = listSessions() } = {}) {
+/**
+ * Closes a session; refuses (returns the report) when there are blockers and no `force`.
+ * `tidy: false` leaves the repo's worktrees alone; `landed` is as for `gitState`.
+ */
+export function closeSession(key, { force = false, sessions = listSessions(), tidy = true, landed } = {}) {
   const s = findSession(sessions, key);
   if (!s) throw coded("no_session", `no launched session named "${key}" (see: launch.mjs list)`);
   const d = describeSession(s);
-  const report = closeReport({ unsent: d.unsent, git: gitState(s.dir), containers: composeContainers(s.dir) });
+  const report = closeReport({ unsent: d.unsent, git: gitState(s.dir, { landed }), containers: composeContainers(s.dir) });
   if (report.blockers.length && !force) return { closed: false, session: d, ...report };
   const closed = stop(s);
-  return { closed, session: d, ...report, worktree: closed ? closeWorktree(s.dir) : undefined };
+  return { closed, session: d, ...report, worktree: closed && tidy ? closeWorktree(s.dir) : undefined };
 }
 
 /**

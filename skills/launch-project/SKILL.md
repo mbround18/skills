@@ -101,6 +101,11 @@ would be lost or left unfinished:
 - uncommitted changes in the folder
 - commits that aren't on any remote
 
+Files the project declares as generated aren't counted as uncommitted; they're
+named as a note. The list is `generated` in `.cleanup.json` on the project's
+default branch: exact paths, such as `{"generated": ["config/manifest.json"]}`.
+A worktree that goes takes its generated files with it.
+
 If it finds any, it doesn't close and exits 2. Show the user what it found
 and ask; rerun with `--force` only on their yes. Running compose containers
 from that folder are reported, never removed.
@@ -110,6 +115,9 @@ and any other unused one whose work is merged are removed, with their merged
 branches, and registrations whose folder is gone are dropped. A worktree it
 keeps is named with the reason. Clean worktrees that are only idle are
 suggested for `worktrees --prune`, not removed.
+
+To also remove the session's containers, networks, volumes and branches, or to
+see everything first, use the `cleanup` skill.
 
 ### Worktrees
 
