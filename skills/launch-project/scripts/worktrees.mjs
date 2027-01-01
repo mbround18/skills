@@ -35,8 +35,9 @@ export const DECLARATION = ".cleanup.json";
  * What the project declares in `.cleanup.json`: `generated`, files its own tools
  * write, and `protected`, branches never to delete. It's read from the default
  * branch, not the folder: a session can't declare its own unsaved work away,
- * because a change only counts once it has landed. Generated files are exact
- * paths, one file each; anything else in the list is an error and nothing counts.
+ * because a change only counts once it has landed. Generated entries are exact paths:
+ * a file, or with a slash at the end a folder, which only counts where git ignores it.
+ * Anything else in the list is an error and nothing counts.
  */
 export function readDeclaration(repo, base = defaultBase(repo)) {
   const none = { generated: [], protected: [] };
@@ -53,8 +54,8 @@ export function readDeclaration(repo, base = defaultBase(repo)) {
     if (d?.[key] !== undefined && !(Array.isArray(d[key]) && d[key].every((v) => typeof v === "string" && v)))
       return bad(`"${key}" must be a list of names`);
   }
-  const odd = (d?.generated ?? []).find((p) => isAbsolute(p) || normalize(p) !== p || p.startsWith("..") || p.endsWith("/") || /[*?[\]]/.test(p));
-  if (odd) return bad(`"${odd}" isn't the exact path of one file`);
+  const odd = (d?.generated ?? []).find((p) => isAbsolute(p) || normalize(p) !== p || p.startsWith("..") || p === "./" || /[*?[\]]/.test(p));
+  if (odd) return bad(`"${odd}" isn't the exact path of a file or folder in the project`);
   return { generated: d?.generated ?? [], protected: d?.protected ?? [] };
 }
 
@@ -142,7 +143,8 @@ export function classify(f, staleDays = STALE_DAYS) {
   }
   if (f.dirty) return { action: "keep", reason: `${f.dirty} uncommitted change${f.dirty === 1 ? "" : "s"}` };
   if (f.keepers.length) return { action: "keep", reason: `ignored files that may matter: ${f.keepers.slice(0, 3).join(", ")}` };
-  const drops = f.generated?.length ? `; drops generated ${f.generated.map((g) => g.path).join(", ")}` : "";
+  const generated = [...(f.generated ?? []).map((g) => g.path), ...(f.output ?? [])];
+  const drops = generated.length ? `; drops generated ${generated.join(", ")}` : "";
   if (f.merged) {
     return f.branch
       ? { action: "remove+branch", reason: `merged into ${f.merged}${drops}` }
@@ -233,7 +235,9 @@ export function scanRepo(dir, { now = Date.now(), cwds = processCwds(), staleDay
       f.files = changes?.files ?? ["(git status failed)"];
       f.dirty = f.files.length;
       f.generated = changes?.generated ?? [];
-      f.keepers = unrebuildableIgnored(git(wt.path, "status", "--porcelain", "--ignored").stdout).filter((p) => !declared.includes(p));
+      const ignored = unrebuildableIgnored(git(wt.path, "status", "--porcelain", "--ignored").stdout);
+      f.keepers = ignored.filter((p) => !declared.includes(p));
+      f.output = ignored.filter((p) => declared.includes(p));
       f.merged = landed ? landed(wt, repo) : bases.find((b) => git(repo, "merge-base", "--is-ancestor", wt.head, b).status === 0);
       f.idleDays = idleDays(wt, now);
     } else if (!wt.main && !existsSync(wt.path)) {

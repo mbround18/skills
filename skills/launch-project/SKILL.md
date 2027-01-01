@@ -103,7 +103,8 @@ would be lost or left unfinished:
 
 Files the project declares as generated aren't counted as uncommitted; they're
 named as a note. The list is `generated` in `.cleanup.json` on the project's
-default branch: exact paths, such as `{"generated": ["config/manifest.json"]}`.
+default branch: exact paths of files or ignored
+folders, such as `{"generated": ["config/manifest.json"]}`.
 A worktree that goes takes its generated files with it.
 
 If it finds any, it doesn't close and exits 2. Show the user what it found

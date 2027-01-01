@@ -206,17 +206,26 @@ describe("generated files a project declares", () => {
     rmSync(join(wt, "new.txt"));
   });
 
+  it("takes a declared folder along only where git ignores it", () => {
+    mkdirSync(join(wt, "shards"));
+    writeFileSync(join(wt, "shards", "1.json"), "{}");
+    declare({ generated: ["config/manifest.json", "stamp.json", "shards/"] });
+    assert.match(scan().reason, /1 uncommitted change/);
+    writeFileSync(join(repo, ".git", "info", "exclude"), "shards/\n");
+    assert.match(scan().reason, /drops generated .*shards\//);
+  });
+
   it("then removes the worktree without force", () => {
     assert.deepEqual(cleanUp(scan()), { ok: true, note: "removed; merged branch done deleted" });
     assert.equal(existsSync(wt), false);
   });
 
   it("ignores a list with a pattern, a folder or a path outside, and says so", () => {
-    for (const p of ["config/*.json", "config/", "../x", "/etc/x", "a/../b"]) {
+    for (const p of ["config/*.json", "./", "../x", "/etc/x", "a/../b"]) {
       declare({ generated: ["stamp.json", p] });
       const d = readDeclaration(repo);
       assert.deepEqual(d.generated, [], p);
-      assert.match(d.error, /exact path of one file/);
+      assert.match(d.error, /exact path of a file/);
     }
     declare("{ nope");
     assert.match(readDeclaration(repo).error, /valid JSON/);
