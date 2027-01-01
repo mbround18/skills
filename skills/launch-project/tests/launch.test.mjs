@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,17 +75,30 @@ describe("claudeCommand", () => {
   });
 
   it("passes the brief as the first prompt, after the session name", () => {
-    assert.deepEqual(claudeCommand({ sessionName: "x", prompt: "do it" }), ["claude", "--remote-control=x", "do it"]);
+    assert.deepEqual(claudeCommand({ sessionName: "x", prompt: "do it" }), ["claude", "--remote-control=x", "--name", "x", "--", "do it"]);
   });
 
   it("passes a permission mode before the brief", () => {
     assert.deepEqual(claudeCommand({ sessionName: "x", permissionMode: "bypassPermissions", prompt: "do it" }), [
       "claude",
       "--remote-control=x",
+      "--name",
+      "x",
       "--permission-mode",
       "bypassPermissions",
+      "--",
       "do it",
     ]);
+  });
+
+  it("passes a settings file on, before the deny rules, which take everything after them", () => {
+    const cmd = claudeCommand({ settings: "/run/s.json", deny: ["Bash(x)"], prompt: "go" });
+    assert.deepEqual(cmd.slice(2), ["--settings", "/run/s.json", "--disallowedTools", "Bash(x)", "--", "go"]);
+    for (const settings of ["s.json", "--deny", '{"hooks":{}}']) assert.throws(() => claudeCommand({ settings }), /whole path/);
+  });
+
+  it("refuses a deny rule that could be read as an option", () => {
+    assert.throws(() => claudeCommand({ deny: ["--permission-mode"] }), /permission rule/);
   });
 
   it("refuses a permission mode Claude Code doesn't have", () => {
@@ -96,7 +109,7 @@ describe("claudeCommand", () => {
     const prompt = "it's a `brief`\nwith $HOME and \"quotes\"";
     const line = claudeCommand({ prompt }).map(shQuote).join(" ");
     const out = spawnSync("bash", ["-c", `printf '%s\\0' ${line}`], { encoding: "utf8" }).stdout;
-    assert.deepEqual(out.split("\0").slice(0, -1), ["claude", "--remote-control", prompt]);
+    assert.deepEqual(out.split("\0").slice(0, -1), ["claude", "--remote-control", "--", prompt]);
   });
 });
 
@@ -267,7 +280,7 @@ describe("gitState", () => {
 describe("launch, list and close through tmux", { skip: !which("tmux") && "tmux not installed" }, () => {
   const socket = `launch-project-test-${process.pid}`;
   const script = fileURLToPath(new URL("../scripts/launch.mjs", import.meta.url));
-  let home, bin, project, env;
+  let home, bin, project, env, standIn;
   before(() => {
     home = mkdtempSync(join(tmpdir(), "launch-tmux-"));
     bin = join(home, "bin");
@@ -277,7 +290,7 @@ describe("launch, list and close through tmux", { skip: !which("tmux") && "tmux 
     // A stand-in claude: shows a Remote Control link and an input box, then idles.
     writeFileSync(
       join(bin, "claude"),
-      `#!/bin/sh\nprintf '%s\\n' '/remote-control is active · or at https://claude.ai/code/session_01Fake' '────────────────' "❯ $UNSENT" '────────────────'\nexec sleep 60\n`,
+      standIn = `#!/bin/sh\nprintf '%s\\n' '/remote-control is active · or at https://claude.ai/code/session_01Fake' '────────────────' "❯ $UNSENT" '────────────────'\nexec sleep 60\n`,
     );
     chmodSync(join(bin, "claude"), 0o755);
     env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LAUNCH_PROJECT_TMUX_SOCKET: socket, DISPLAY: "", WAYLAND_DISPLAY: "", HOME: home };
@@ -293,6 +306,42 @@ describe("launch, list and close through tmux", { skip: !which("tmux") && "tmux 
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, /launched demo · .*proj · claude --remote-control=demo · no window/);
     assert.match(out.stdout, /url: https:\/\/claude\.ai\/code\/session_01Fake/);
+  });
+
+  it("hands over a long brief whole, whatever it starts with, and leaves no file", () => {
+    const brief = `--dangerous looking\n$(touch ${home}/ran) \`x\` "q" 'q'\n${"x".repeat(60_000)}`;
+    const file = join(home, "brief.md");
+    writeFileSync(file, brief);
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/bin/sh\nprintf '%s\\0' "$@" > ${home}/argv\nls -d ${home}/tmp/launch-brief-* > ${home}/left 2>/dev/null\nprintf '%s\\n' 'https://claude.ai/code/session_01Fake'\nexec sleep 60\n`,
+    );
+    mkdirSync(join(home, "tmp"));
+    env.TMPDIR = join(home, "tmp");
+    const out = run(project, "--session-name", "long", "--exact-name", "--permission-mode", "auto", "--deny", "Bash(git push:*)", "--deny", "Bash(gh pr merge:*)", "--prompt-file", file, "--json");
+    delete env.TMPDIR;
+    writeFileSync(join(bin, "claude"), standIn);
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(JSON.parse(out.stdout), { name: "long", dir: project, state: "running", url: "https://claude.ai/code/session_01Fake", window: false });
+    const argv = readFileSync(join(home, "argv"), "utf8").split("\0").slice(0, -1);
+    assert.deepEqual(argv, ["--remote-control=long", "--name", "long", "--permission-mode", "auto", "--disallowedTools", "Bash(git push:*)", "Bash(gh pr merge:*)", "--", brief]);
+    assert.equal(readFileSync(join(home, "left"), "utf8"), "");
+    assert.equal(existsSync(join(home, "ran")), false);
+  });
+
+  it("refuses a taken or unusable name with --exact-name, and says which", () => {
+    const taken = run(project, "--session-name", "demo", "--exact-name", "--json");
+    assert.equal(taken.status, 1);
+    assert.equal(JSON.parse(taken.stdout).code, "name_taken");
+    assert.equal(JSON.parse(run(project, "--session-name", "a b", "--exact-name", "--json").stdout).code, "bad_name");
+  });
+
+  it("closes with --json", () => {
+    const out = run("close", "long", "--json");
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(JSON.parse(out.stdout).closed, true);
+    assert.equal(JSON.parse(run("close", "long", "--json").stdout).code, "no_session");
+    assert.equal(JSON.parse(run("list", "--json").stdout).some((s) => s.name === "demo"), true);
   });
 
   it("lists it, with the saved link", () => {

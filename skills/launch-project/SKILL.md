@@ -60,6 +60,15 @@ node scripts/launch.mjs worktrees [project] [--prune]
   without it the session starts in the user's default mode. Use
   `bypassPermissions` only when the user asks for it in this conversation:
   the session then runs every tool call without asking.
+- `--deny <rule>`: optional, repeatable. A Claude Code permission rule the
+  session may not use, such as `Bash(git push:*)`.
+- `--settings <file>`: optional. The whole path of a Claude Code settings
+  file for this session only, on top of the user's own. sessionops uses it for
+  its hooks.
+- `--exact-name`: optional, for programs. Refuses a taken session name instead
+  of adding a number to it.
+- `--json`: optional, for programs; also on `list` and `close`. Prints one JSON
+  value; errors have a `code` such as `name_taken` or `no_session`.
 
 It waits up to 30 seconds for the session to come up, then prints one of:
 
@@ -92,6 +101,12 @@ would be lost or left unfinished:
 - uncommitted changes in the folder
 - commits that aren't on any remote
 
+Files the project declares as generated aren't counted as uncommitted; they're
+named as a note. The list is `generated` in `.cleanup.json` on the project's
+default branch: exact paths of files or ignored
+folders, such as `{"generated": ["config/manifest.json"]}`.
+A worktree that goes takes its generated files with it.
+
 If it finds any, it doesn't close and exits 2. Show the user what it found
 and ask; rerun with `--force` only on their yes. Running compose containers
 from that folder are reported, never removed.
@@ -101,6 +116,9 @@ and any other unused one whose work is merged are removed, with their merged
 branches, and registrations whose folder is gone are dropped. A worktree it
 keeps is named with the reason. Clean worktrees that are only idle are
 suggested for `worktrees --prune`, not removed.
+
+To also remove the session's containers, networks, volumes and branches, or to
+see everything first, use the `cleanup` skill.
 
 ### Worktrees
 
@@ -132,7 +150,8 @@ confirming, then prints the Remote Control link once it's up.
 
 1. Run the script with a plain `Bash` call, not the `Agent` tool: this is
    an OS-level launch, not a subagent.
-2. Don't poll, message, or watch the launched session afterwards. Launch
+2. Don't poll, message, or watch the launched session afterwards, unless this
+   session holds the `orchestrator` skill's role, whose rules then apply. Launch
    already waits for it to come up. Use `list` and `close` when the user asks
    about sessions, not to babysit one.
 3. Never run `trust` or `close --force` on your own judgment. Trusting a

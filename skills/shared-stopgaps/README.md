@@ -46,7 +46,7 @@ node skills/shared-stopgaps/scripts/stopgaps.mjs scan
 #   development/thunderforge/ThunderForgeVTT: crates/thunderforge-mcp/src/lib.rs:1
 
 node skills/shared-stopgaps/scripts/stopgaps.mjs propose gc-variants --from my-project
-# wrote: ~/development/mbround18-crates/specs/inbox/2026-12-17-gc-variants.md
+# wrote: ~/development/mbround18-shared/specs/inbox/2026-12-17-gc-variants.md
 ```
 
 ## Requirements
@@ -59,5 +59,5 @@ node skills/shared-stopgaps/scripts/stopgaps.mjs propose gc-variants --from my-p
 
 | Variable | Default | |
 | --- | --- | --- |
-| `SHARED_REPO` | `~/development/mbround18-crates` | the shared repo |
+| `SHARED_REPO` | `~/development/mbround18-shared` | the shared repo |
 | `STOPGAP_ROOTS` | `LAUNCH_PROJECT_ROOTS`, else `~/development` | colon-separated folders to scan |

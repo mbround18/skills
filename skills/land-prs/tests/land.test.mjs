@@ -211,6 +211,35 @@ describe("leftovers, against real repositories", () => {
     assert.match(u.why, /1 file changed/);
   });
 
+  it("isn't misled by a file name git quotes", () => {
+    git(work, "switch", "-q", "-c", "quoted", "main");
+    commit("é.txt", "work\n", "add a file with an accent");
+    git(work, "switch", "-q", "main");
+    assert.equal(landed(run, work, "quoted", "origin/main").landed, false);
+    git(work, "branch", "-D", "quoted");
+  });
+
+  it("still sees a squash merge once the same file has moved on", () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+    const text = (change = {}) => lines.map((l, i) => change[i] ?? l).join("\n");
+    git(work, "switch", "-q", "-c", "moved-base", "main");
+    commit("long.txt", text(), "long file");
+    git(work, "switch", "-q", "-c", "moved");
+    commit("long.txt", text({ 2: "draft" }), "change the top");
+    commit("long.txt", text({ 2: "branch" }), "change it again");
+    git(work, "switch", "-q", "moved-base");
+    commit("long.txt", text({ 2: "branch" }), "change the top (#9)");
+    commit("long.txt", text({ 2: "branch", 27: "later" }), "change the end");
+    assert.deepEqual(landed(run, work, "moved", "moved-base"), { landed: true, how: "content on the default branch" });
+    commit("long.txt", text({ 2: "rewritten" }), "rewrite the top");
+    assert.match(landed(run, work, "moved", "moved-base").how, /^landed in [0-9a-f]{8}$/, "later work changed the same line");
+    git(work, "switch", "-q", "moved");
+    commit("long.txt", text({ 2: "branch", 10: "more" }), "more work after the merge");
+    assert.equal(landed(run, work, "moved", "moved-base").landed, false);
+    git(work, "switch", "-q", "main");
+    for (const b of ["moved", "moved-base"]) git(work, "branch", "-D", b);
+  });
+
   it("deletes only what landed, keeps open PRs, dirty worktrees and unlanded work", () => {
     const items = leftovers(run, work, { base: "origin/main", openHeads: new Set(["open"]) });
     const verdict = (kind, name) => items.find((i) => i.kind === kind && (i.name === name || i.name.endsWith(`/${name}`)))?.verdict;

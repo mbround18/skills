@@ -76,6 +76,18 @@ comes back as "not voted", and a timeout or closed page is never a yes.
 node skills/agent-vote/scripts/agent-vote.mjs --title "Which drafts work?" --reference sheet.png --question "Good enough to go on?" a.png b.png
 ```
 
+### [cleanup](skills/cleanup)
+
+Closes a finished session and removes what its work left behind: the worktree,
+merged branches, and the containers, networks and volumes compose started from
+that folder. A read-only report comes first and says what is safe, what needs
+your yes, and what stays. Nothing is ever forced.
+
+```sh
+node skills/cleanup/scripts/cleanup.mjs report session offroad-1 --save report.json
+node skills/cleanup/scripts/cleanup.mjs run report.json
+```
+
 ### [land-prs](skills/land-prs)
 
 Lands a GitHub repo's open pull requests and cleans up after them. It merges
@@ -122,6 +134,18 @@ that defaults to `no`, a licence and docs.
 
 ```sh
 node skills/new-project/scripts/new.mjs <name> --layout <rust|rust-react|web> [--dir <parent>] [--dry-run]
+```
+
+### [orchestrator](skills/orchestrator)
+
+One Claude session that runs the others. `/orchestrator` brings the running
+one to the front, makes this session the orchestrator if it's in
+`~/development`, or launches one there. It then opens a terminal session per
+project with a written brief, follows them, and reports back. Its hooks live
+in the skill, so `settings.json` stays as it is. Needs `launch-project`.
+
+```sh
+node skills/orchestrator/scripts/orchestrator.mjs status   # who holds the role, and every other local session
 ```
 
 ### [pdf-parse](skills/pdf-parse)

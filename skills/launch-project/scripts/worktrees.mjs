@@ -6,8 +6,9 @@
 // in, or one holding ignored files that can't be rebuilt (a .env), is kept.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync, unlinkSync } from "node:fs";
+import { isAbsolute, join, normalize, relative } from "node:path";
 
 const DAY = 86_400_000;
 export const STALE_DAYS = Number(process.env.LAUNCH_PROJECT_STALE_DAYS ?? 14);
@@ -17,6 +18,83 @@ const REBUILDABLE =
   /(^|\/)(node_modules|target|dist|build|out|coverage|\.next|\.nuxt|\.turbo|\.svelte-kit|\.vite|\.cache|\.parcel-cache|\.venv|venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.gradle|playwright-report|test-results|blob-report|\.pnpm-store|tsconfig\.tsbuildinfo|[^/]+\.tsbuildinfo|\.DS_Store)\/?$/;
 
 const git = (cwd, ...args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+
+/** The repository's default branch: origin's when there is one, else a local main or master. */
+export function defaultBase(repo) {
+  const head = git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD");
+  const known = (ref) => git(repo, "rev-parse", "--verify", "--quiet", ref).status === 0;
+  if (head.status === 0 && known(`refs/remotes/${head.stdout.trim()}`)) return head.stdout.trim();
+  for (const b of ["main", "master"]) if (known(`refs/remotes/origin/${b}`)) return `origin/${b}`;
+  return ["main", "master"].find((b) => known(`refs/heads/${b}`));
+}
+
+/** Where a project declares files its own tools write. */
+export const DECLARATION = ".cleanup.json";
+
+/**
+ * What the project declares in `.cleanup.json`: `generated`, files its own tools
+ * write, and `protected`, branches never to delete. It's read from the default
+ * branch, not the folder: a session can't declare its own unsaved work away,
+ * because a change only counts once it has landed. Generated entries are exact paths:
+ * a file, or with a slash at the end a folder, which only counts where git ignores it.
+ * Anything else in the list is an error and nothing counts.
+ */
+export function readDeclaration(repo, base = defaultBase(repo)) {
+  const none = { generated: [], protected: [] };
+  const r = base ? git(repo, "show", `${base}:${DECLARATION}`) : { status: 1 };
+  if (r.status !== 0) return none;
+  const bad = (why) => ({ ...none, error: `${DECLARATION} on ${base} is ignored: ${why}` });
+  let d;
+  try {
+    d = JSON.parse(r.stdout);
+  } catch {
+    return bad("it isn't valid JSON");
+  }
+  for (const key of ["generated", "protected"]) {
+    if (d?.[key] !== undefined && !(Array.isArray(d[key]) && d[key].every((v) => typeof v === "string" && v)))
+      return bad(`"${key}" must be a list of names`);
+  }
+  const odd = (d?.generated ?? []).find((p) => isAbsolute(p) || normalize(p) !== p || p.startsWith("..") || p === "./" || /[*?[\]]/.test(p));
+  if (odd) return bad(`"${odd}" isn't the exact path of a file or folder in the project`);
+  return { generated: d?.generated ?? [], protected: d?.protected ?? [] };
+}
+
+const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/**
+ * Uncommitted changes in the checkout at `dir`, with the declared generated files
+ * apart. Only a plain file that's new or modified, and not staged, can count as
+ * generated; its hash lets a later step see whether it changed again.
+ */
+export function uncommitted(dir, declared = []) {
+  const top = git(dir, "rev-parse", "--show-toplevel").stdout.replace(/\n$/, "");
+  const status = git(dir, "status", "--porcelain", "-z", "--untracked-files=all");
+  if (status.status !== 0 || !top) return null;
+  const out = { files: [], generated: [] };
+  const entries = status.stdout.split("\0").filter(Boolean);
+  for (let i = 0; i < entries.length; i++) {
+    const state = entries[i].slice(0, 2);
+    const path = entries[i].slice(3);
+    if (/[RC]/.test(state)) i++; // the next entry is where it was moved from
+    const file = join(top, path);
+    if (declared.includes(path) && (state === "??" || state === " M") && lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+      out.generated.push({ path, state, sha256: sha256(file) });
+    } else out.files.push(path);
+  }
+  return out;
+}
+
+/** Drops generated files found by `uncommitted`, unless anything there has changed since. */
+function dropGenerated(dir, generated) {
+  const now = uncommitted(dir, generated.map((g) => g.path));
+  if (!now) return "couldn't read its status";
+  if (now.files.length) return `uncommitted since: ${now.files.slice(0, 3).join(", ")}`;
+  if (JSON.stringify(now.generated) !== JSON.stringify(generated)) return "a generated file changed since";
+  for (const g of generated) {
+    if (g.state === "??") unlinkSync(join(dir, g.path));
+    else if (git(dir, "--literal-pathspecs", "restore", "--", g.path).status !== 0) return `couldn't restore ${g.path}`;
+  }
+}
 
 /** `git worktree list --porcelain` as objects. The first is the main worktree. */
 export function parseWorktreeList(porcelain) {
@@ -65,13 +143,15 @@ export function classify(f, staleDays = STALE_DAYS) {
   }
   if (f.dirty) return { action: "keep", reason: `${f.dirty} uncommitted change${f.dirty === 1 ? "" : "s"}` };
   if (f.keepers.length) return { action: "keep", reason: `ignored files that may matter: ${f.keepers.slice(0, 3).join(", ")}` };
+  const generated = [...(f.generated ?? []).map((g) => g.path), ...(f.output ?? [])];
+  const drops = generated.length ? `; drops generated ${generated.join(", ")}` : "";
   if (f.merged) {
     return f.branch
-      ? { action: "remove+branch", reason: `merged into ${f.merged}` }
-      : { action: "remove", reason: `merged into ${f.merged}` };
+      ? { action: "remove+branch", reason: `merged into ${f.merged}${drops}` }
+      : { action: "remove", reason: `merged into ${f.merged}${drops}` };
   }
   if (f.idleDays >= staleDays) {
-    return { action: "remove", reason: `clean, idle ${Math.round(f.idleDays)} days${f.branch ? `; branch ${f.branch} kept` : ""}` };
+    return { action: "remove", reason: `clean, idle ${Math.round(f.idleDays)} days${f.branch ? `; branch ${f.branch} kept` : ""}${drops}` };
   }
   return { action: "keep", reason: `not merged, active ${Math.round(f.idleDays)} days ago` };
 }
@@ -134,23 +214,31 @@ export function human(bytes) {
   return `${n.toFixed(n < 10 && i ? 1 : 0)} ${units[i]}`;
 }
 
-/** Every worktree of the repo at `dir`, with the facts `classify` needs and its verdict. */
-export function scanRepo(dir, { now = Date.now(), cwds = processCwds(), staleDays = STALE_DAYS } = {}) {
+/**
+ * Every worktree of the repo at `dir`, with the facts `classify` needs and its verdict.
+ * `landed(wt, repo)` may replace the plain ancestor test; it returns where the work is, or nothing.
+ */
+export function scanRepo(dir, { now = Date.now(), cwds = processCwds(), staleDays = STALE_DAYS, landed } = {}) {
   const list = git(dir, "worktree", "list", "--porcelain");
   if (list.status !== 0) return null;
   const worktrees = parseWorktreeList(list.stdout);
   const repo = worktrees[0].path;
   const bases = baseRefs(repo);
+  const declared = readDeclaration(repo).generated;
   return worktrees.map((wt) => {
     const f = { ...wt, inUse: [], dirty: 0, keepers: [], merged: undefined, idleDays: 0 };
     if (!wt.main && !wt.prunable && existsSync(wt.path)) {
       f.inUse = cwds
         .filter((p) => p.cwd === wt.path || p.cwd.startsWith(`${wt.path}/`))
         .map((p) => `${p.comm} ${p.pid}`);
-      const status = git(wt.path, "status", "--porcelain", "--ignored").stdout;
-      f.dirty = status.split("\n").filter((l) => l && !l.startsWith("!! ")).length;
-      f.keepers = unrebuildableIgnored(status);
-      f.merged = bases.find((b) => git(repo, "merge-base", "--is-ancestor", wt.head, b).status === 0);
+      const changes = uncommitted(wt.path, declared);
+      f.files = changes?.files ?? ["(git status failed)"];
+      f.dirty = f.files.length;
+      f.generated = changes?.generated ?? [];
+      const ignored = unrebuildableIgnored(git(wt.path, "status", "--porcelain", "--ignored").stdout);
+      f.keepers = ignored.filter((p) => !declared.includes(p));
+      f.output = ignored.filter((p) => declared.includes(p));
+      f.merged = landed ? landed(wt, repo) : bases.find((b) => git(repo, "merge-base", "--is-ancestor", wt.head, b).status === 0);
       f.idleDays = idleDays(wt, now);
     } else if (!wt.main && !existsSync(wt.path)) {
       f.prunable = f.prunable ?? true;
@@ -166,6 +254,9 @@ export function cleanUp(wt) {
     return { ok: r.status === 0, note: r.status === 0 ? "pruned" : r.stderr.trim() };
   }
   if (wt.action !== "remove" && wt.action !== "remove+branch") return { ok: false, note: "kept" };
+  // git refuses a folder with any change in it, so what the project's own tools wrote goes first.
+  const refused = wt.generated?.length ? dropGenerated(wt.path, wt.generated) : undefined;
+  if (refused) return { ok: false, note: refused };
   const removed = git(wt.repo, "worktree", "remove", wt.path);
   if (removed.status !== 0) return { ok: false, note: `git refused: ${removed.stderr.trim()}` };
   if (wt.action === "remove+branch") {

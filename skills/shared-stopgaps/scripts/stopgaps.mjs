@@ -20,7 +20,7 @@ const SKIP_DIRS = new Set(["node_modules", "target", "dist", "build", ".git", ".
 const expand = (p) => resolve(p.replace(/^~(?=$|\/)/, homedir()));
 
 export function defaultShared(env = process.env) {
-  return expand(env.SHARED_REPO ?? "~/development/mbround18-crates");
+  return expand(env.SHARED_REPO ?? "~/development/mbround18-shared");
 }
 
 export function defaultRoots(env = process.env) {
@@ -274,7 +274,7 @@ const USAGE = `usage: stopgaps.mjs scan [--roots a:b] [--shared <repo>]
        stopgaps.mjs inbox [--shared <repo>]
        stopgaps.mjs propose <short-name> --from <project> [--blocking] [--shared <repo>]
 
-SHARED_REPO (default ~/development/mbround18-crates) is the shared repo;
+SHARED_REPO (default ~/development/mbround18-shared) is the shared repo;
 STOPGAP_ROOTS (default LAUNCH_PROJECT_ROOTS, else ~/development) are scanned.`;
 
 export function main(argv = process.argv.slice(2), env = process.env, out = console.log) {

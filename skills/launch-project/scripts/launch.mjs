@@ -19,7 +19,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { STALE_DAYS, cleanUp, describe, diskBytes, findRepos, human, scanRepo } from "./worktrees.mjs";
+import { STALE_DAYS, cleanUp, describe, diskBytes, findRepos, human, readDeclaration, scanRepo, uncommitted } from "./worktrees.mjs";
 
 const DEFAULT_ROOTS = (
   process.env.LAUNCH_PROJECT_ROOTS ?? `${homedir()}/development`
@@ -140,6 +140,10 @@ export function parseArgs(argv) {
     else if (rest[i] === "--permission-mode") opts.permissionMode = rest[++i];
     else if (rest[i] === "--force") opts.force = true;
     else if (rest[i] === "--prune") opts.prune = true;
+    else if (rest[i] === "--deny") (opts.deny ??= []).push(rest[++i]);
+    else if (rest[i] === "--settings") opts.settings = rest[++i];
+    else if (rest[i] === "--exact-name") opts.exactName = true;
+    else if (rest[i] === "--json") opts.json = true;
   }
   return { projectArg, opts };
 }
@@ -168,15 +172,38 @@ export const PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "ma
  * The claude command line: Remote Control on, the permission mode if one was
  * asked for, and the brief (if any) as its first prompt.
  */
-export function claudeCommand({ sessionName, permissionMode, prompt } = {}) {
+export function claudeCommand({ sessionName, permissionMode, settings, deny = [], prompt } = {}) {
   const cmd = ["claude", sessionName ? `--remote-control=${sessionName}` : "--remote-control"];
+  // --remote-control names only the Remote Control side; --name is what other sessions message.
+  if (sessionName) cmd.push("--name", sessionName);
   if (permissionMode) {
     if (!PERMISSION_MODES.includes(permissionMode))
       throw new Error(`unknown permission mode ${permissionMode} (one of: ${PERMISSION_MODES.join(", ")})`);
     cmd.push("--permission-mode", permissionMode);
   }
-  if (prompt?.trim()) cmd.push(prompt);
+  if (settings !== undefined) {
+    if (!isAbsolute(settings)) throw new Error(`--settings takes a whole path, not "${settings}"`);
+    cmd.push("--settings", settings);
+  }
+  for (const rule of deny) {
+    if (!/^[A-Za-z]/.test(rule ?? "")) throw new Error(`"${rule}" isn't a permission rule`);
+  }
+  if (deny.length) cmd.push("--disallowedTools", ...deny);
+  // After `--`, so a brief that starts with a dash can't be read as an option.
+  if (prompt?.trim()) cmd.push("--", prompt);
   return cmd;
+}
+
+/**
+ * `cmd` with `prompt` added as its last argument by way of a private file: tmux refuses a
+ * command over about 16 KB, and a brief can be longer. The file is gone once it's read, and
+ * `exec` keeps the process id tmux knows.
+ */
+export function withPromptFile(cmd, prompt) {
+  const file = join(mkdtempSync(join(tmpdir(), "launch-brief-")), "brief");
+  writeFileSync(file, prompt, { mode: 0o600 });
+  const read = 'f=$1; shift; p=$(cat "$f") || exit 1; rm -rf "${f%/brief}"; exec "$@" -- "$p"';
+  return ["sh", "-c", read, "sh", file, ...cmd];
 }
 
 // ---------------------------------------------------------------------------
@@ -297,7 +324,7 @@ export function listSessions() {
     for (const line of r.stdout.trim().split("\n").filter(Boolean)) {
       const [pid, name, dir, url] = line.split("\t");
       panes.set(Number(pid), name);
-      if (dir) sessions.push({ kind: "tmux", name, dir, pid: Number(pid), url: url || undefined });
+      if (dir) sessions.push({ kind: "tmux", name, dir, pid: Number(pid), url: url || undefined, launched: true });
     }
   }
   const tmuxPids = new Set(sessions.map((s) => s.pid));
@@ -326,24 +353,31 @@ export function listSessions() {
 export function describeSession(s) {
   const info = { ...s, age: elapsed(s.pid) };
   if (s.kind !== "tmux") return { ...info, state: "running in a plain window (screen not readable)" };
-  const now = parseScreen(screen(s.name));
+  const shown = screen(s.name);
+  const now = parseScreen(shown);
   return {
     ...info,
+    readable: shown.trim() !== "",
     state: now.trustPrompt ? "waiting on the trust prompt" : "running",
     unsent: now.unsent,
     url: parseScreen(screen(s.name, true)).url ?? s.url,
   };
 }
 
-/** Uncommitted changes and commits on no remote, or null outside a git repo. */
-export function gitState(dir) {
+/**
+ * Uncommitted changes and commits on no remote, or null outside a git repo. Files the
+ * project declares as generated are listed apart, not counted. `landed(dir)` may say that
+ * HEAD's work is on the default branch already, as after a squash merge.
+ */
+export function gitState(dir, { landed } = {}) {
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
-  const status = git("status", "--porcelain");
-  if (status.status !== 0) return null;
-  const dirty = status.stdout.split("\n").filter(Boolean).length;
+  const changes = uncommitted(dir, readDeclaration(dir).generated);
+  if (!changes) return null;
   const hasRemote = git("remote").stdout.trim() !== "";
-  const unpushed = hasRemote ? Number.parseInt(git("rev-list", "--count", "HEAD", "--not", "--remotes").stdout, 10) || 0 : null;
-  return { dirty, unpushed, hasRemote };
+  let unpushed = hasRemote ? Number.parseInt(git("rev-list", "--count", "HEAD", "--not", "--remotes").stdout, 10) || 0 : null;
+  if (unpushed && landed?.(dir)) unpushed = 0;
+  const generated = changes.generated.map((g) => g.path);
+  return { dirty: changes.files.length, unpushed, hasRemote, ...(generated.length ? { generated } : {}) };
 }
 
 /** Running compose containers whose project lives in `dir`. Empty when docker isn't there. */
@@ -370,6 +404,7 @@ export function closeReport({ unsent, git, containers }) {
   if (git?.dirty) blockers.push(`${git.dirty} uncommitted change${git.dirty === 1 ? "" : "s"}`);
   if (git?.unpushed) blockers.push(`${git.unpushed} commit${git.unpushed === 1 ? "" : "s"} not on any remote`);
   const leftovers = containers.length ? [`containers still running (not removed): ${containers.join(", ")}`] : [];
+  if (git?.generated?.length) leftovers.push(`generated files, not counted as unsaved work: ${git.generated.join(", ")}`);
   return { blockers, leftovers };
 }
 
@@ -395,15 +430,18 @@ function stop(s) {
   return false;
 }
 
-/** Closes a session; refuses (returns the report) when there are blockers and no `force`. */
-export function closeSession(key, { force = false, sessions = listSessions() } = {}) {
+/**
+ * Closes a session; refuses (returns the report) when there are blockers and no `force`.
+ * `tidy: false` leaves the repo's worktrees alone; `landed` is as for `gitState`.
+ */
+export function closeSession(key, { force = false, sessions = listSessions(), tidy = true, landed } = {}) {
   const s = findSession(sessions, key);
-  if (!s) throw new Error(`no launched session named "${key}" (see: launch.mjs list)`);
+  if (!s) throw coded("no_session", `no launched session named "${key}" (see: launch.mjs list)`);
   const d = describeSession(s);
-  const report = closeReport({ unsent: d.unsent, git: gitState(s.dir), containers: composeContainers(s.dir) });
+  const report = closeReport({ unsent: d.unsent, git: gitState(s.dir, { landed }), containers: composeContainers(s.dir) });
   if (report.blockers.length && !force) return { closed: false, session: d, ...report };
   const closed = stop(s);
-  return { closed, session: d, ...report, worktree: closed ? closeWorktree(s.dir) : undefined };
+  return { closed, session: d, ...report, worktree: closed && tidy ? closeWorktree(s.dir) : undefined };
 }
 
 /**
@@ -472,7 +510,7 @@ export function acceptTrust(name) {
   return waitForStart(name, 30000);
 }
 
-function openWindow(dir, cmd) {
+export function openWindow(dir, cmd) {
   if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return undefined;
   let terminal;
   try {
@@ -496,6 +534,11 @@ function openWindow(dir, cmd) {
   return terminal.bin;
 }
 
+const printJson = (v) => console.log(JSON.stringify(v));
+
+/** An error a program can tell apart by `code`. */
+const coded = (code, message) => Object.assign(new Error(message), { code });
+
 function launch(projectArg, opts) {
   const dir = resolveProject(projectArg);
   // Read now: the launched session starts later, and the file may be a temp file.
@@ -503,7 +546,8 @@ function launch(projectArg, opts) {
   const brief = prompt?.trim() ? " · with brief" : "";
 
   if (!which("tmux")) {
-    const claudeCmd = claudeCommand({ sessionName: opts.sessionName, permissionMode: opts.permissionMode, prompt });
+    if (opts.json || opts.exactName) throw coded("no_tmux", "tmux isn't installed, so the session couldn't be followed");
+    const claudeCmd = claudeCommand({ sessionName: opts.sessionName, permissionMode: opts.permissionMode, settings: opts.settings, deny: opts.deny, prompt });
     const bin = openWindow(dir, claudeCmd);
     if (!bin) throw new Error("no tmux and no terminal window available to launch in");
     console.log(`launched ${bin} · ${dir} · claude --remote-control${brief}`);
@@ -515,18 +559,28 @@ function launch(projectArg, opts) {
   }
 
   const taken = tmux(["list-sessions", "-F", "#{session_name}"]).stdout?.split("\n").filter(Boolean) ?? [];
-  const name = uniqueName(sessionBaseName(opts.sessionName, dir), taken);
-  const claudeCmd = claudeCommand({ sessionName: name, permissionMode: opts.permissionMode, prompt });
+  const base = sessionBaseName(opts.sessionName, dir);
+  const name = opts.exactName ? base : uniqueName(base, taken);
+  if (opts.exactName && name !== opts.sessionName) throw coded("bad_name", `"${opts.sessionName}" can't be used as a session name as it is`);
+  if (taken.includes(name)) throw coded("name_taken", `a tmux session named "${name}" exists already`);
+  const claudeCmd = claudeCommand({ sessionName: name, permissionMode: opts.permissionMode, settings: opts.settings, deny: opts.deny });
   // Through `dev` twice over: a tmux server this starts lands in dev.slice, and claude
   // runs there even when the server was already running outside it.
   const dev = devPrefix();
+  const inPane = brief ? withPromptFile([...dev, ...claudeCmd], prompt) : [...dev, ...claudeCmd];
+  const newSession = ["new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...inPane];
   const started = dev.length
-    ? spawnSync(dev[0], [...tmuxPrefix(), "new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...dev, ...claudeCmd], { encoding: "utf8" })
-    : tmux(["new-session", "-d", "-s", name, "-c", dir, "-x", "200", "-y", "50", ...claudeCmd]);
+    ? spawnSync(dev[0], [...tmuxPrefix(), ...newSession], { encoding: "utf8" })
+    : tmux(newSession);
   if (started.status !== 0) throw new Error(`tmux couldn't start the session: ${started.stderr.trim()}`);
   tmux(["set-option", "-t", `=${name}:`, TAG, dir]);
 
   const bin = openWindow(dir, [...tmuxPrefix(), "attach-session", "-t", `=${name}`]);
+  if (opts.json) {
+    const now = waitForStart(name);
+    const state = now.url ? "running" : now.trustPrompt ? "needs_trust" : "starting";
+    return printJson({ name, dir, state, url: now.url, window: Boolean(bin) });
+  }
   console.log(`launched ${name} · ${dir} · claude --remote-control=${name}${brief} · ${bin ? `window: ${bin}` : "no window"}`);
   if (!bin) console.log(`attach locally with: tmux attach -t ${name}`);
 
@@ -540,8 +594,9 @@ function launch(projectArg, opts) {
   } else console.log(`note: no Remote Control link yet; node scripts/launch.mjs list shows it once it's up.`);
 }
 
-function printList() {
+function printList(json) {
   const sessions = listSessions().map(describeSession);
+  if (json) return printJson(sessions);
   if (!sessions.length) return console.log("no launched sessions running");
   for (const s of sessions) {
     const parts = [s.name, s.dir, s.age && `up ${s.age}`, s.state, s.unsent && `unsent input: "${s.unsent}"`, s.url];
@@ -581,11 +636,12 @@ function printWorktrees(projectArg, prune) {
 }
 
 const USAGE = [
-  "usage: launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>]",
+  "usage: launch.mjs <project-name-or-path> [--session-name <name>] [--prompt-file <path>] [--permission-mode <mode>] [--deny <rule>]... [--settings <file>] [--exact-name]",
   "       launch.mjs list",
   "       launch.mjs close <name> [--force]",
   "       launch.mjs trust <name>",
   "       launch.mjs worktrees [project] [--prune]",
+  "       launching, list and close take --json",
 ].join("\n");
 
 export function main() {
@@ -596,7 +652,7 @@ export function main() {
     process.exit(1);
   }
   try {
-    if (projectArg === "list") return printList();
+    if (projectArg === "list") return printList(process.argv.includes("--json"));
     if (projectArg === "worktrees") {
       return printWorktrees(target && !target.startsWith("--") ? target : undefined, opts.prune);
     }
@@ -611,6 +667,11 @@ export function main() {
     }
     if (projectArg === "close") {
       const r = closeSession(target, { force: opts.force });
+      if (opts.json) {
+        printJson({ closed: r.closed, blockers: r.blockers, leftovers: r.leftovers, worktree: r.worktree?.lines ?? [] });
+        if (!r.closed) process.exitCode = r.blockers.length && !opts.force ? 2 : 1;
+        return;
+      }
       for (const b of r.blockers) console.log(`${r.closed ? "left behind" : "would lose"}: ${b}`);
       for (const l of r.leftovers) console.log(`note: ${l}`);
       if (!r.closed && r.blockers.length && !opts.force) {
@@ -624,6 +685,7 @@ export function main() {
     }
     launch(projectArg, opts);
   } catch (err) {
+    if (process.argv.includes("--json")) printJson({ error: err.message, code: err.code ?? "failed" });
     console.error(`error: ${err.message}`);
     process.exit(1);
   }
