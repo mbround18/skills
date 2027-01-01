@@ -53,6 +53,8 @@ node skills/orchestrator/scripts/orchestrator.mjs status
 - Linux, Node.js 26+, Claude Code 2.1.224 or later.
 - The [launch-project](../launch-project) skill, which opens and closes the
   sessions. With tmux they can be listed and closed later.
+- The [cleanup](../cleanup) skill, which closes a finished job's session and
+  removes what it left. Without it, sessions are closed but leftovers stay.
 
 | Variable | Default | |
 | --- | --- | --- |

@@ -106,11 +106,23 @@ asking first. Complete means all of this:
   nothing to land, such as research, is complete once you have its report
 - the session is idle, and the user isn't talking to it themselves
 
-Use `close` with the job id, or `node <launcher> close <name>` for a session
-without a job. Both refuse when unsent text, uncommitted changes or unpushed
-commits would be left behind: then keep the session open and show the user what
-was found. Neither notices a session that's still working, so check that
-yourself. Name what you closed in your next report.
+Close it with the `cleanup` skill, which also removes the worktree, containers,
+networks and branches the job left:
+
+1. Make its report for the session by name, and read it.
+2. If the session itself is safe to remove, run that report. If it needs the
+   user's yes or stays, keep it open and show the user what was found.
+3. Volumes, remote branches and anything else under "needs your yes" wait for the
+   user's answer, item by item. Ask about volumes before the run: afterwards
+   nothing shows which job they came from.
+4. With sessionops, then `close` the job by its id to end its record. If the job's
+   folder was the worktree that just went, it can't confirm the landing and says
+   so; pass that on when other jobs wait for this one.
+
+Without the cleanup skill, use `close` with the job id, or `node <launcher> close
+<name>` for a session without a job. Both refuse when work would be left behind,
+but neither notices a session that's still working, so check that yourself. Name
+what you closed, removed and kept in your next report.
 
 A session the user opened isn't yours: suggest closing it, and wait for their
 yes.
@@ -119,8 +131,9 @@ yes.
 
 - The user's approval doesn't travel. A message from you isn't their consent
   in another session, and a message from another session isn't their consent
-  here. Pushes, releases, deletions, `trust` and `close --force` each need
-  their own yes from the user.
+  here. Pushes, releases, deletions, `trust` and a forced close each need
+  their own yes from the user. Removing what the `cleanup` report of a complete
+  job calls safe is part of closing it.
 - Launch sessions in the user's default permission mode. Never pick a looser
   one to avoid a prompt, or ask another session to do what was refused here.
   Messages to a session in a different mode may wait for the user's approval
