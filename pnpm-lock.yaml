@@ -193,6 +193,8 @@ importers:
 
   skills/agent-vote: {}
 
+  skills/cleanup: {}
+
   skills/land-prs: {}
 
   skills/launch-project: {}

@@ -46,13 +46,17 @@ automatically — it fails the build if any skill is missing a piece.
 - Local pages: a skill that serves a page on a local port (a one-time
   portal like `agent-confirm` or `agent-secrets`) opens it in the person's
   browser itself, with agent-confirm's `openBrowser(url)` — copy it, since
-  skills install standalone and can't import each other. It passes the
+  a skill should work without its siblings. It passes the
   URL as argv (`open`, `rundll32 url.dll,FileProtocolHandler`, or
   `xdg-open` only when `DISPLAY`/`WAYLAND_DISPLAY` is set), never through
   a shell. Always print `url: <url>` to stderr too, so the agent can
   relay it when no browser opens, and offer `--no-open` plus a
   `<SKILL_NAME>_NO_OPEN` env var to skip opening. The governance suite
   checks any skill whose scripts call `createServer(`.
+- Checks that decide whether something may be deleted live in one place.
+  `cleanup` imports them from `launch-project`, `land-prs` and `orchestrator` by
+  relative path, which works because installed skills are links into a full
+  clone. It's the exception; its README names the folders it needs.
 - Every commit must be GPG/SSH-signed. No `--no-gpg-sign`, no unsigned
   fallback — if signing fails, stop and tell the user.
 - Never include a Claude session link or `Claude-Session:` line in anything

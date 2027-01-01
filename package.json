@@ -14,6 +14,7 @@
     "agent-secrets": "node skills/agent-secrets/scripts/agent-secrets.mjs",
     "agent-sudo": "node skills/agent-sudo/scripts/agent-sudo.mjs",
     "agent-vote": "node skills/agent-vote/scripts/agent-vote.mjs",
+    "cleanup": "node skills/cleanup/scripts/cleanup.mjs",
     "skill:install": "node scripts/install.mjs",
     "install:all": "node scripts/install.mjs --all",
     "launch": "node skills/launch-project/scripts/launch.mjs",

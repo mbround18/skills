@@ -1,0 +1,12 @@
+{
+  "name": "cleanup",
+  "version": "1.0.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "description": "Agent Skill: reports what a finished session, worktree or project left behind, then removes only what is safe or what the user agreed to by name.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "install-skill": "node ../../scripts/install.mjs cleanup"
+  }
+}

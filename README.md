@@ -76,6 +76,18 @@ comes back as "not voted", and a timeout or closed page is never a yes.
 node skills/agent-vote/scripts/agent-vote.mjs --title "Which drafts work?" --reference sheet.png --question "Good enough to go on?" a.png b.png
 ```
 
+### [cleanup](skills/cleanup)
+
+Closes a finished session and removes what its work left behind: the worktree,
+merged branches, and the containers, networks and volumes compose started from
+that folder. A read-only report comes first and says what is safe, what needs
+your yes, and what stays. Nothing is ever forced.
+
+```sh
+node skills/cleanup/scripts/cleanup.mjs report session offroad-1 --save report.json
+node skills/cleanup/scripts/cleanup.mjs run report.json
+```
+
 ### [land-prs](skills/land-prs)
 
 Lands a GitHub repo's open pull requests and cleans up after them. It merges
